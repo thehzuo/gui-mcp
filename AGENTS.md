@@ -9,10 +9,10 @@ This repo implements `web-gui-mcp`, a Python MCP server that compiles compact
 
 - Install: `uv sync`
 - Test: `uv run pytest`
-- Chrome smoke tests: `uv run pytest tests/test_chromium_smoke.py`
+- Smoke tests: `uv run pytest tests/test_chromium_smoke.py`
 - Lint: `uv run ruff check .`
 - Dev server: `uv run web-gui-mcp`
-- Render example: `uv run python scripts/render_example.py examples/implementation_plan.json /tmp/web-gui-plan.html`
+- Render example: `uv run python scripts/render_example.py examples/v0_3/implementation_plan.json /tmp/web-gui-plan.html`
 
 ## Engineering Rules
 
@@ -20,8 +20,10 @@ This repo implements `web-gui-mcp`, a Python MCP server that compiles compact
 - Validate all external inputs with Pydantic.
 - Escape all model-provided text before rendering HTML.
 - Do not render arbitrary model-provided JavaScript.
-- Keep v0.2 interactions declarative and backed by deterministic runtime code.
-- Prototype/editor sections must use sandboxed iframe `srcdoc` without `allow-same-origin`.
+- Remote agents emit compact v0.3 `ArtifactSpec`; local compiler output is validated `ViewTree`.
+- Design systems control tokens, themes, components, layouts, and recipes.
+- Renderer controls HTML, CSS variables, escaping, CSP, and deterministic runtime code.
+- Do not add Figma import or Code Connect scanning in this pass unless explicitly requested.
 - Keep the renderer deterministic.
 - Add or update tests for behavior changes.
 - Keep dependencies minimal.

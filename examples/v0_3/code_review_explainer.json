@@ -1,0 +1,47 @@
+{
+  "v": "0.3",
+  "artifact": "code_review_explainer",
+  "title": "Retry Queue Review",
+  "audience": "reviewer",
+  "density": "compact",
+  "sections": [
+    {
+      "kind": "summary",
+      "title": "Verdict",
+      "items": [
+        { "label": "Findings", "value": "1 high risk", "tone": "danger" },
+        { "label": "Main issue", "value": "Retry insertion can starve active work", "tone": "warning" }
+      ]
+    },
+    {
+      "kind": "diff_review",
+      "title": "Risky diff",
+      "files": [
+        {
+          "path": "queue.py",
+          "hunks": [
+            {
+              "header": "@@ retry scheduling @@",
+              "lines": [
+                { "type": "context", "old_line": 41, "new_line": 41, "text": "def schedule_retry(job):" },
+                { "type": "remove", "old_line": 42, "text": "    queue.append(job)" },
+                { "type": "add", "new_line": 42, "text": "    queue.insert(0, job)" }
+              ]
+            }
+          ],
+          "annotations": [
+            { "line": 42, "severity": "danger", "comment": "Front insertion can starve new work under repeated failures." }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "checklist",
+      "title": "Fix",
+      "items": [
+        { "text": "Use a bounded retry lane", "priority": "high" },
+        { "text": "Add starvation regression coverage", "priority": "high" }
+      ]
+    }
+  ]
+}

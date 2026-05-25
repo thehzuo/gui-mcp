@@ -2,32 +2,21 @@ from __future__ import annotations
 
 import pytest
 
-from web_gui_mcp.schema.artifact import ArtifactSpec
-from web_gui_mcp.schema.tool_io import JsonPatchOp
 from web_gui_mcp.util.json_patch import JsonPatchError, apply_json_patch
 
 
-def test_json_patch_add_and_remove() -> None:
-    spec = ArtifactSpec.model_validate(
-        {
-            "v": "0.1",
-            "artifact": "implementation_plan",
-            "title": "Patch",
-            "sections": [{"kind": "checklist", "title": "Done", "items": [{"text": "A"}]}],
-        }
-    )
-    payload = spec.model_dump(mode="json", by_alias=True)
+def test_json_patch_add_replace_remove() -> None:
     patched = apply_json_patch(
-        payload,
+        {"title": "A", "items": [{"value": 1}]},
         [
-            JsonPatchOp(op="add", path="/sections/0/items/-", value={"text": "B"}),
-            JsonPatchOp(op="remove", path="/sections/0/items/0"),
+            {"op": "replace", "path": "/title", "value": "B"},
+            {"op": "add", "path": "/items/-", "value": {"value": 2}},
+            {"op": "remove", "path": "/items/0"},
         ],
     )
-    validated = ArtifactSpec.model_validate(patched)
-    assert validated.sections[0].items[0].text == "B"  # type: ignore[attr-defined]
+    assert patched == {"title": "B", "items": [{"value": 2}]}
 
 
-def test_json_patch_rejects_missing_path() -> None:
+def test_json_patch_rejects_bad_path() -> None:
     with pytest.raises(JsonPatchError):
-        apply_json_patch({"a": []}, [JsonPatchOp(op="replace", path="/a/0", value=1)])
+        apply_json_patch({"title": "A"}, [{"op": "replace", "path": "/missing", "value": "B"}])

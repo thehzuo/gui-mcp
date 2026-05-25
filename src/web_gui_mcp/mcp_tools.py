@@ -1,198 +1,575 @@
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from web_gui_mcp.lint.artifact import lint_artifact_input
-from web_gui_mcp.registry.patterns import artifact_schema, get_pattern, search_patterns
-from web_gui_mcp.render.artifact import render_artifact_to_html
+from web_gui_mcp.compiler.local_model import compile_artifact
+from web_gui_mcp.compiler.model_providers import (
+    ModelCompileError,
+    get_ollama_model_status,
+    pull_ollama_model,
+)
+from web_gui_mcp.design_system.resolver import resolve_design_system
+from web_gui_mcp.design_system.store import DesignSystemStore
+from web_gui_mcp.design_system.summary import summarize_design_system
+from web_gui_mcp.lint.artifact import lint_view_tree
+from web_gui_mcp.render.artifact import RENDERER_VERSION, render_artifact_to_html
+from web_gui_mcp.render.css import render_css
 from web_gui_mcp.render.markdown_export import export_markdown
 from web_gui_mcp.render.prompt_export import export_prompt
 from web_gui_mcp.schema.artifact import ArtifactSpec
+from web_gui_mcp.schema.design_system import DesignSystemSelection
+from web_gui_mcp.schema.model import RendererModelConfig
 from web_gui_mcp.schema.tool_io import (
     ArtifactListItem,
+    CancelModelDownloadInput,
+    CancelModelDownloadOutput,
+    CompileViewTreeInput,
+    CompileViewTreeOutput,
+    DownloadStudioModelInput,
+    DownloadStudioModelOutput,
     ExportArtifactInput,
     ExportArtifactOutput,
+    GetArtifactInput,
+    GetArtifactOutput,
     GetArtifactSchemaInput,
     GetArtifactSchemaOutput,
-    LintArtifactInput,
-    LintArtifactOutput,
+    GetDesignSystemSummaryInput,
+    GetDesignSystemSummaryOutput,
+    LintViewTreeInput,
+    LintViewTreeOutput,
     ListArtifactsInput,
     ListArtifactsOutput,
+    ListDesignSystemsOutput,
+    ListThemesInput,
+    ListThemesOutput,
+    LocalModelStatusInput,
+    LocalModelStatusOutput,
     PatchArtifactInput,
     PatchArtifactOutput,
+    PreviewThemeInput,
+    PreviewThemeOutput,
+    RecommendStudioModelOutput,
     RenderArtifactInput,
     RenderArtifactOutput,
-    RenderOptions,
-    SearchArtifactPatternsInput,
-    SearchArtifactPatternsOutput,
+    RerenderArtifactInput,
+    RethemeArtifactInput,
+    StudioModelRecommendation,
 )
-from web_gui_mcp.store.memory import MemoryArtifactStore
+from web_gui_mcp.store.memory import MemoryArtifactStore, StoredArtifact
 from web_gui_mcp.util.json_patch import apply_json_patch
 
-RESOURCE_PREFIX = "ui://web-gui/artifacts"
-
-
-def search_artifact_patterns_handler(
-    input_data: SearchArtifactPatternsInput,
-) -> SearchArtifactPatternsOutput:
-    return SearchArtifactPatternsOutput(
-        patterns=search_patterns(
-            query=input_data.query,
-            use_case=input_data.use_case,
-            max_results=input_data.max_results,
-        )
-    )
-
-
-def get_artifact_schema_handler(input_data: GetArtifactSchemaInput) -> GetArtifactSchemaOutput:
-    pattern = get_pattern(input_data.pattern_id)
-    return GetArtifactSchemaOutput(
-        pattern_id=pattern.id,
-        schema=artifact_schema(detail=input_data.detail),
-        example_minimal=pattern.example_minimal,
-        guidance=pattern.guidance,
-    )
+RESOURCE_PREFIX = "ui://gui2/artifacts"
 
 
 def render_artifact_handler(
     input_data: RenderArtifactInput,
-    store: MemoryArtifactStore,
+    artifact_store: MemoryArtifactStore,
+    design_store: DesignSystemStore,
 ) -> RenderArtifactOutput:
-    options = RenderOptions(
-        delivery=input_data.delivery,
-        interactivity=input_data.interactivity,
-        density=input_data.spec.density,
-        theme=input_data.spec.theme,
-        include_runtime=input_data.interactivity != "none",
+    rendered, stored, lint, warnings = _compile_render_store(
+        spec=input_data.spec,
+        artifact_store=artifact_store,
+        design_store=design_store,
+        selection=input_data.design_system or input_data.spec.design_system,
+        quality=input_data.quality,
+        model=input_data.model,
+        renderer_model=input_data.renderer_model,
     )
-    rendered = render_artifact_to_html(input_data.spec, options)
-    should_store = input_data.persist or input_data.delivery in {"mcp_app", "resource_only"}
-    stored = store.save(input_data.spec, rendered.html) if should_store else None
-    artifact_id = stored.artifact_id if stored else rendered.artifact_id
-    resource_uri = f"{RESOURCE_PREFIX}/{artifact_id}" if stored else None
-    warnings = list(rendered.warnings)
-    if input_data.delivery != "static_html" and not stored:
-        warnings.append("No resource URI returned because persist=false.")
-    if input_data.token_budget == "low" and input_data.delivery == "static_html":
-        warnings.append("static_html can be token-heavy; use resource_only for low token budgets.")
-    return RenderArtifactOutput(
-        artifact_id=artifact_id,
+    return _render_output(
+        stored=stored,
+        rendered_html=rendered.html,
         delivery=input_data.delivery,
-        title=input_data.spec.title,
-        html=rendered.html if input_data.delivery == "static_html" else None,
-        resource_uri=resource_uri if input_data.delivery in {"mcp_app", "resource_only"} else None,
-        byte_size=rendered.byte_size,
+        return_html_to_model=input_data.return_html_to_model,
+        lint=lint,
         warnings=warnings,
+    )
+
+
+def get_artifact_handler(input_data: GetArtifactInput, store: MemoryArtifactStore) -> GetArtifactOutput:
+    stored = _require_artifact(store, input_data.artifact_id)
+    return GetArtifactOutput(
+        artifact_id=stored.artifact_id,
+        title=stored.spec.title,
+        spec=stored.spec,
+        render_plan=stored.render_plan,
+        view_tree=stored.view_tree,
+        design_system=stored.design_system_selection,
+        resource_uri=f"{RESOURCE_PREFIX}/{stored.artifact_id}",
+        html=stored.html_snapshot if input_data.include_html else None,
+        revision=stored.revision,
     )
 
 
 def patch_artifact_handler(
     input_data: PatchArtifactInput,
-    store: MemoryArtifactStore,
+    artifact_store: MemoryArtifactStore,
+    design_store: DesignSystemStore,
 ) -> PatchArtifactOutput:
-    stored = store.get(input_data.artifact_id)
-    if stored is None:
-        raise ValueError(f"Unknown artifact_id: {input_data.artifact_id}")
-    original = stored.spec.model_dump(mode="json", by_alias=True)
-    patched_payload = apply_json_patch(original, input_data.delta)
+    stored = _require_artifact(artifact_store, input_data.artifact_id)
+    patched_payload = apply_json_patch(
+        stored.spec.model_dump(mode="json", by_alias=True),
+        input_data.delta,
+    )
     patched_spec = ArtifactSpec.model_validate(patched_payload)
-    options = RenderOptions(
-        delivery=input_data.delivery,
-        density=patched_spec.density,
-        theme=patched_spec.theme,
-    )
-    rendered = render_artifact_to_html(patched_spec, options)
-    updated = store.replace(input_data.artifact_id, patched_spec, rendered.html)
-    resource_uri = f"{RESOURCE_PREFIX}/{updated.artifact_id}"
-    return PatchArtifactOutput(
-        artifact_id=updated.artifact_id,
-        delivery=input_data.delivery,
-        title=patched_spec.title,
-        html=rendered.html if input_data.delivery == "static_html" else None,
-        resource_uri=resource_uri if input_data.delivery in {"mcp_app", "resource_only"} else None,
-        byte_size=rendered.byte_size,
-        warnings=rendered.warnings,
-        revision=updated.revision,
-    )
-
-
-def lint_artifact_handler(input_data: LintArtifactInput) -> LintArtifactOutput:
-    return lint_artifact_input(input_data)
-
-
-def export_artifact_handler(
-    input_data: ExportArtifactInput,
-    store: MemoryArtifactStore,
-) -> ExportArtifactOutput:
-    stored = store.get(input_data.artifact_id)
-    if stored is None:
-        raise ValueError(f"Unknown artifact_id: {input_data.artifact_id}")
-    if input_data.format == "html":
-        content = stored.html
-    elif input_data.format == "json":
-        content = json.dumps(
-            stored.spec.model_dump(mode="json", by_alias=True),
-            ensure_ascii=False,
-            indent=2,
-            sort_keys=True,
-        )
-    elif input_data.format == "markdown":
-        content = export_markdown(stored.spec)
-    else:
-        content = export_prompt(stored.spec)
-    return ExportArtifactOutput(
+    rendered, updated, lint, warnings = _compile_render_store(
+        spec=patched_spec,
+        artifact_store=artifact_store,
+        design_store=design_store,
+        selection=stored.design_system_selection,
+        quality=input_data.quality,
+        model=input_data.model,
+        renderer_model=input_data.renderer_model,
         artifact_id=stored.artifact_id,
-        format=input_data.format,
-        content=content,
     )
+    output = _render_output(
+        stored=updated,
+        rendered_html=rendered.html,
+        delivery=input_data.delivery,
+        return_html_to_model=input_data.return_html_to_model,
+        lint=lint,
+        warnings=warnings,
+    )
+    return PatchArtifactOutput(**output.model_dump(), revision=updated.revision)
 
 
-def list_artifacts_handler(
-    input_data: ListArtifactsInput,
-    store: MemoryArtifactStore,
-) -> ListArtifactsOutput:
+def list_artifacts_handler(input_data: ListArtifactsInput, store: MemoryArtifactStore) -> ListArtifactsOutput:
     return ListArtifactsOutput(
         artifacts=[
             ArtifactListItem(
                 artifact_id=item.artifact_id,
                 title=item.spec.title,
                 artifact=item.spec.artifact,
+                design_system_pack_id=item.design_system_pack_id,
                 created_at=item.created_at.isoformat(),
+                updated_at=item.updated_at.isoformat(),
                 revision=item.revision,
             )
-            for item in store.list(limit=input_data.limit)
+            for item in store.list(input_data.limit)
         ]
     )
 
 
-def register_tools(mcp: Any, store: MemoryArtifactStore) -> None:
+def export_artifact_handler(input_data: ExportArtifactInput, store: MemoryArtifactStore) -> ExportArtifactOutput:
+    stored = _require_artifact(store, input_data.artifact_id)
+    if input_data.format == "html":
+        content = stored.html_snapshot
+    elif input_data.format == "json":
+        content = stored.model_dump_json(indent=2, by_alias=True)
+    elif input_data.format == "markdown":
+        content = export_markdown(stored.spec)
+    else:
+        content = export_prompt(stored.spec)
+    return ExportArtifactOutput(artifact_id=stored.artifact_id, format=input_data.format, content=content)
+
+
+def get_artifact_schema_handler(input_data: GetArtifactSchemaInput) -> GetArtifactSchemaOutput:
+    schema = ArtifactSpec.model_json_schema()
+    example = {
+        "v": "0.3",
+        "artifact": "implementation_plan",
+        "title": "Queue Backpressure Plan",
+        "audience": "engineer",
+        "density": "compact",
+        "sections": [
+            {
+                "kind": "summary",
+                "title": "Status",
+                "items": [{"label": "Risk", "value": "Medium", "tone": "warning"}],
+            },
+            {"kind": "checklist", "title": "Done", "items": [{"text": "Renderer tests pass"}]},
+        ],
+    }
+    if input_data.detail == "minimal":
+        schema = {
+            "type": "object",
+            "required": ["artifact", "title", "sections"],
+            "properties": {
+                "v": {"const": "0.3"},
+                "artifact": schema["properties"]["artifact"],
+                "title": schema["properties"]["title"],
+                "sections": schema["properties"]["sections"],
+            },
+        }
+    return GetArtifactSchemaOutput(
+        schema=schema,
+        example_minimal=example,
+        guidance=[
+            "Send compact semantic ArtifactSpec JSON, not HTML.",
+            "Studio compilation requires a local Ollama model that returns validated ViewTree JSON.",
+            "The renderer owns HTML, CSS, escaping, and runtime behavior.",
+        ],
+    )
+
+
+def compile_view_tree_handler(
+    input_data: CompileViewTreeInput,
+    design_store: DesignSystemStore,
+) -> CompileViewTreeOutput:
+    selection = input_data.design_system or input_data.spec.design_system or DesignSystemSelection()
+    renderer_model = _model_config(input_data.model, input_data.renderer_model)
+    pack = design_store.get(selection.pack_id)
+    result = compile_artifact(
+        spec=input_data.spec,
+        pack=pack,
+        selection=selection,
+        quality=input_data.quality,
+        model_config=renderer_model,
+    )
+    return CompileViewTreeOutput(
+        view_tree=result.view_tree,
+        render_plan=result.render_plan,
+        design_system=selection,
+        warnings=result.warnings,
+    )
+
+
+def lint_view_tree_handler(
+    input_data: LintViewTreeInput,
+    design_store: DesignSystemStore,
+) -> LintViewTreeOutput:
+    pack = None
+    if input_data.design_system is not None:
+        pack = design_store.get(input_data.design_system.pack_id)
+    result = lint_view_tree(input_data.view_tree, input_data.spec, pack, input_data.design_system)
+    return LintViewTreeOutput(ok=result.ok, issues=result.issues)
+
+
+def list_design_systems_handler(design_store: DesignSystemStore) -> ListDesignSystemsOutput:
+    return ListDesignSystemsOutput(
+        design_systems=[
+            {"id": pack.id, "name": pack.name, "version": pack.version}
+            for pack in design_store.list()
+        ]
+    )
+
+
+def get_design_system_summary_handler(
+    input_data: GetDesignSystemSummaryInput,
+    design_store: DesignSystemStore,
+) -> GetDesignSystemSummaryOutput:
+    return GetDesignSystemSummaryOutput(
+        summary=summarize_design_system(design_store.get(input_data.pack_id), input_data.max_tokens)
+    )
+
+
+def get_local_model_status_handler(input_data: LocalModelStatusInput) -> LocalModelStatusOutput:
+    status = get_ollama_model_status(input_data.renderer_model)
+    return LocalModelStatusOutput(
+        provider=status.provider,
+        endpoint=status.endpoint,
+        model=status.model,
+        reachable=status.reachable,
+        installed=status.installed,
+        available_models=status.available_models,
+        message=status.message,
+    )
+
+
+def recommend_studio_model_handler() -> RecommendStudioModelOutput:
+    return RecommendStudioModelOutput(
+        recommendations=[
+            StudioModelRecommendation(
+                model="qwen2.5-coder:14b",
+                role="default_local",
+                pull_command="ollama pull qwen2.5-coder:14b",
+                minimum_memory_gb=16,
+                notes="Practical default for this 16GB M2 Pro. Good enough for real integration tests.",
+            ),
+            StudioModelRecommendation(
+                model="qwen3.6:27b",
+                role="top_end",
+                pull_command="ollama pull qwen3.6:27b",
+                minimum_memory_gb=32,
+                notes="Higher-quality studio target for larger local machines; likely too tight for 16GB unified memory.",
+            ),
+            StudioModelRecommendation(
+                model="qwen3-coder-next:q4_K_M",
+                role="max_quality",
+                pull_command="ollama pull qwen3-coder-next:q4_K_M",
+                minimum_memory_gb=64,
+                notes="Maximum local coding-quality target from the current recommendation set; not practical on this machine.",
+            ),
+        ]
+    )
+
+
+def download_studio_model_handler(input_data: DownloadStudioModelInput) -> DownloadStudioModelOutput:
+    config = input_data.renderer_model or RendererModelConfig()
+    config = config.model_copy(update={"model": input_data.model})
+    try:
+        result = pull_ollama_model(config, input_data.model)
+    except ModelCompileError as exc:
+        return DownloadStudioModelOutput(
+            model=input_data.model,
+            endpoint=config.endpoint,
+            ok=False,
+            status="error",
+            message=str(exc),
+        )
+    status = str(result.get("status", "pulled"))
+    return DownloadStudioModelOutput(
+        model=input_data.model,
+        endpoint=config.endpoint,
+        ok=True,
+        status=status,
+        message=f"Ollama model {input_data.model!r} is ready: {status}",
+    )
+
+
+def cancel_model_download_handler(input_data: CancelModelDownloadInput) -> CancelModelDownloadOutput:
+    return CancelModelDownloadOutput(
+        model=input_data.model,
+        ok=False,
+        status="not_supported",
+        message="Ollama pull cancellation is not available for the synchronous MCP download tool.",
+    )
+
+
+def list_themes_handler(input_data: ListThemesInput, design_store: DesignSystemStore) -> ListThemesOutput:
+    pack = design_store.get(input_data.pack_id)
+    return ListThemesOutput(
+        pack_id=pack.id,
+        themes=sorted(theme for theme in pack.themes if theme not in {"light", "dark", "compact", "normal", "comfortable", "presentation"}),
+        modes=[mode for mode in ["light", "dark"] if mode in pack.themes],
+        densities=[density for density in ["compact", "normal", "comfortable", "presentation"] if density in pack.themes],
+    )
+
+
+def preview_theme_handler(input_data: PreviewThemeInput, design_store: DesignSystemStore) -> PreviewThemeOutput:
+    pack = design_store.get(input_data.design_system.pack_id)
+    resolved = resolve_design_system(pack, input_data.design_system)
+    css = render_css(resolved)
+    html = (
+        '<section class="gui2-shell">'
+        '<header class="gui2-hero"><div class="gui2-kicker"><span class="gui2-badge">preview</span></div>'
+        "<h1>Theme Preview</h1><p>Resolved design tokens applied to GUI2 artifact components.</p></header>"
+        '<div class="gui2-summary-strip"><article class="gui2-card gui2-tone-info"><div class="gui2-label">Theme</div>'
+        f'<div class="gui2-value">{input_data.design_system.theme}</div></article></div></section>'
+    )
+    return PreviewThemeOutput(
+        design_system=input_data.design_system,
+        css=css,
+        html=f"<!doctype html><html><head><style>{css}</style></head><body>{html}</body></html>",
+        resolved=resolved,
+    )
+
+
+def retheme_artifact_handler(
+    input_data: RethemeArtifactInput,
+    artifact_store: MemoryArtifactStore,
+    design_store: DesignSystemStore,
+) -> RenderArtifactOutput:
+    stored = _require_artifact(artifact_store, input_data.artifact_id)
+    if stored.view_tree is None:
+        raise ValueError(f"Artifact has no stored ViewTree: {input_data.artifact_id}")
+    pack = design_store.get(input_data.design_system.pack_id)
+    resolved = resolve_design_system(pack, input_data.design_system)
+    rendered = render_artifact_to_html(stored.spec, stored.view_tree, resolved)
+    lint = lint_view_tree(stored.view_tree, stored.spec, pack, input_data.design_system)
+    updated = artifact_store.replace(
+        stored.artifact_id,
+        spec=stored.spec,
+        render_plan=stored.render_plan,
+        view_tree=stored.view_tree,
+        design_system_selection=input_data.design_system,
+        design_system_pack_id=pack.id,
+        design_system_pack_version=pack.version,
+        renderer_version=RENDERER_VERSION,
+        html_snapshot=rendered.html,
+        lint_result=lint,
+        metadata=stored.metadata,
+    )
+    return _render_output(
+        stored=updated,
+        rendered_html=rendered.html,
+        delivery=input_data.delivery,
+        return_html_to_model=input_data.return_html_to_model,
+        lint=lint,
+        warnings=rendered.warnings,
+    )
+
+
+def rerender_artifact_handler(
+    input_data: RerenderArtifactInput,
+    artifact_store: MemoryArtifactStore,
+    design_store: DesignSystemStore,
+) -> RenderArtifactOutput:
+    stored = _require_artifact(artifact_store, input_data.artifact_id)
+    rendered, updated, lint, warnings = _compile_render_store(
+        spec=stored.spec,
+        artifact_store=artifact_store,
+        design_store=design_store,
+        selection=input_data.design_system or stored.design_system_selection,
+        quality=input_data.quality,
+        model=input_data.model,
+        renderer_model=input_data.renderer_model,
+        artifact_id=stored.artifact_id,
+    )
+    return _render_output(
+        stored=updated,
+        rendered_html=rendered.html,
+        delivery=input_data.delivery,
+        return_html_to_model=input_data.return_html_to_model,
+        lint=lint,
+        warnings=warnings,
+    )
+
+
+def register_tools(
+    mcp: Any,
+    artifact_store: MemoryArtifactStore,
+    design_store: DesignSystemStore,
+) -> None:
     @mcp.tool()
-    def search_artifact_patterns(
-        input: SearchArtifactPatternsInput,
-    ) -> SearchArtifactPatternsOutput:
-        return search_artifact_patterns_handler(input)
+    def render_artifact(input: RenderArtifactInput) -> RenderArtifactOutput:
+        return render_artifact_handler(input, artifact_store, design_store)
+
+    @mcp.tool()
+    def get_artifact(input: GetArtifactInput) -> GetArtifactOutput:
+        return get_artifact_handler(input, artifact_store)
+
+    @mcp.tool()
+    def patch_artifact(input: PatchArtifactInput) -> PatchArtifactOutput:
+        return patch_artifact_handler(input, artifact_store, design_store)
+
+    @mcp.tool()
+    def list_artifacts(input: ListArtifactsInput) -> ListArtifactsOutput:
+        return list_artifacts_handler(input, artifact_store)
+
+    @mcp.tool()
+    def export_artifact(input: ExportArtifactInput) -> ExportArtifactOutput:
+        return export_artifact_handler(input, artifact_store)
 
     @mcp.tool()
     def get_artifact_schema(input: GetArtifactSchemaInput) -> GetArtifactSchemaOutput:
         return get_artifact_schema_handler(input)
 
     @mcp.tool()
-    def render_artifact(input: RenderArtifactInput) -> RenderArtifactOutput:
-        return render_artifact_handler(input, store)
+    def compile_view_tree(input: CompileViewTreeInput) -> CompileViewTreeOutput:
+        return compile_view_tree_handler(input, design_store)
 
     @mcp.tool()
-    def patch_artifact(input: PatchArtifactInput) -> PatchArtifactOutput:
-        return patch_artifact_handler(input, store)
+    def lint_view_tree(input: LintViewTreeInput) -> LintViewTreeOutput:
+        return lint_view_tree_handler(input, design_store)
 
     @mcp.tool()
-    def lint_artifact(input: LintArtifactInput) -> LintArtifactOutput:
-        return lint_artifact_handler(input)
+    def list_design_systems() -> ListDesignSystemsOutput:
+        return list_design_systems_handler(design_store)
 
     @mcp.tool()
-    def export_artifact(input: ExportArtifactInput) -> ExportArtifactOutput:
-        return export_artifact_handler(input, store)
+    def get_design_system_summary(input: GetDesignSystemSummaryInput) -> GetDesignSystemSummaryOutput:
+        return get_design_system_summary_handler(input, design_store)
 
     @mcp.tool()
-    def list_artifacts(input: ListArtifactsInput) -> ListArtifactsOutput:
-        return list_artifacts_handler(input, store)
+    def get_local_model_status(input: LocalModelStatusInput) -> LocalModelStatusOutput:
+        return get_local_model_status_handler(input)
+
+    @mcp.tool()
+    def recommend_studio_model() -> RecommendStudioModelOutput:
+        return recommend_studio_model_handler()
+
+    @mcp.tool()
+    def download_studio_model(input: DownloadStudioModelInput) -> DownloadStudioModelOutput:
+        return download_studio_model_handler(input)
+
+    @mcp.tool()
+    def cancel_model_download(input: CancelModelDownloadInput) -> CancelModelDownloadOutput:
+        return cancel_model_download_handler(input)
+
+    @mcp.tool()
+    def list_themes(input: ListThemesInput) -> ListThemesOutput:
+        return list_themes_handler(input, design_store)
+
+    @mcp.tool()
+    def preview_theme(input: PreviewThemeInput) -> PreviewThemeOutput:
+        return preview_theme_handler(input, design_store)
+
+    @mcp.tool()
+    def retheme_artifact(input: RethemeArtifactInput) -> RenderArtifactOutput:
+        return retheme_artifact_handler(input, artifact_store, design_store)
+
+    @mcp.tool()
+    def rerender_artifact(input: RerenderArtifactInput) -> RenderArtifactOutput:
+        return rerender_artifact_handler(input, artifact_store, design_store)
+
+
+def _compile_render_store(
+    *,
+    spec: ArtifactSpec,
+    artifact_store: MemoryArtifactStore,
+    design_store: DesignSystemStore,
+    selection: DesignSystemSelection | None,
+    quality: str,
+    model: str,
+    renderer_model: RendererModelConfig | None = None,
+    artifact_id: str | None = None,
+) -> tuple[Any, StoredArtifact, Any, list[str]]:
+    selection = selection or DesignSystemSelection()
+    renderer_model = _model_config(model, renderer_model)
+    pack = design_store.get(selection.pack_id)
+    compiled = compile_artifact(
+        spec=spec,
+        pack=pack,
+        selection=selection,
+        quality=quality,  # type: ignore[arg-type]
+        model_config=renderer_model,
+    )
+    lint = lint_view_tree(compiled.view_tree, spec, pack, selection)
+    if not lint.ok:
+        messages = "; ".join(issue.message for issue in lint.issues if issue.severity == "error")
+        raise ValueError(f"Invalid ViewTree: {messages}")
+    resolved = resolve_design_system(pack, selection)
+    rendered = render_artifact_to_html(spec, compiled.view_tree, resolved)
+    stored = artifact_store.save(
+        spec=spec,
+        render_plan=compiled.render_plan,
+        view_tree=compiled.view_tree,
+        design_system_selection=selection,
+        design_system_pack_id=pack.id,
+        design_system_pack_version=pack.version,
+        renderer_version=RENDERER_VERSION,
+        html_snapshot=rendered.html,
+        lint_result=lint,
+        metadata={},
+        artifact_id=artifact_id,
+    )
+    return rendered, stored, lint, [*compiled.warnings, *rendered.warnings]
+
+
+def _render_output(
+    *,
+    stored: StoredArtifact,
+    rendered_html: str,
+    delivery: str,
+    return_html_to_model: bool,
+    lint: Any,
+    warnings: list[str],
+) -> RenderArtifactOutput:
+    resource_uri = f"{RESOURCE_PREFIX}/{stored.artifact_id}" if delivery == "mcp_app_resource" else None
+    html = rendered_html if delivery == "static_html" or return_html_to_model else None
+    return RenderArtifactOutput(
+        artifact_id=stored.artifact_id,
+        delivery=delivery,  # type: ignore[arg-type]
+        title=stored.spec.title,
+        resource_uri=resource_uri,
+        html=html,
+        byte_size=len(rendered_html.encode("utf-8")),
+        render_plan=stored.render_plan,
+        design_system=stored.design_system_selection,
+        lint=lint,
+        warnings=warnings,
+    )
+
+
+def _require_artifact(store: MemoryArtifactStore, artifact_id: str) -> StoredArtifact:
+    stored = store.get(artifact_id)
+    if stored is None:
+        raise ValueError(f"Unknown artifact_id: {artifact_id}")
+    return stored
+
+
+def _model_config(model: str, renderer_model: RendererModelConfig | None) -> RendererModelConfig:
+    config = renderer_model or RendererModelConfig()
+    if model != "auto":
+        return config.model_copy(update={"provider": model})
+    return config

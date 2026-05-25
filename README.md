@@ -1,23 +1,30 @@
 # web-gui-mcp
-`web-gui-mcp` is a Python MCP server that allows your agent to outsource the html generation and rendering. It stores artifacts in memory and can
-return either full HTML or an MCP App-style `ui://` resource URI. Inspired by https://thariqs.github.io/html-effectiveness/ but with cost in mind.
 
-Agent/LLM entrypoints:
+`web-gui-mcp` is a Python MCP server that compiles compact GUI2
+`ArtifactSpec` JSON into design-system-aware HTML artifacts.
 
-- [`README.agent.md`](README.agent.md): setup, Claude Code, Cursor, and agent usage guidance.
-- [`llms.txt`](llms.txt): concise machine-readable orientation.
+The v0.3 pipeline is:
 
-The renderer supports the original safe static `v0.1` contract and an additive
-Chrome-first `v0.2` contract with richer Studio Sheet layouts, sandboxed prototypes,
-and deterministic local interactions.
+```txt
+ArtifactSpec
+-> local Ollama studio compiler
+-> RenderPlan / validated ViewTree
+-> DesignSystemPack resolver
+-> deterministic HTML compiler
+-> static HTML or ui:// resource
+```
+
+The remote model sends compact semantic specs by default. The server owns layout
+compilation, design-system tokens, escaping, CSP, and deterministic runtime code.
 
 ## Setup
 
 ```bash
 uv sync
 uv run pytest
-uv run pytest tests/test_chromium_smoke.py
-uv run python scripts/render_example.py examples/implementation_plan.json /tmp/web-gui-plan.html
+uv run ruff check .
+ollama pull qwen2.5-coder:14b
+uv run python scripts/render_example.py examples/v0_3/implementation_plan.json /tmp/web-gui-plan.html
 ```
 
 Without `uv`:
@@ -27,11 +34,10 @@ python -m venv .venv
 . .venv/bin/activate
 pip install -e ".[dev]"
 pytest
-pytest tests/test_chromium_smoke.py
-python scripts/render_example.py examples/implementation_plan.json /tmp/web-gui-plan.html
+ruff check .
+ollama pull qwen2.5-coder:14b
+python scripts/render_example.py examples/v0_3/implementation_plan.json /tmp/web-gui-plan.html
 ```
-
-The Chromium smoke tests target local Google Chrome/Chromium through Playwright.
 
 ## Run The MCP Server
 
@@ -41,79 +47,111 @@ uv run web-gui-mcp
 
 The server exposes:
 
-- `search_artifact_patterns`
-- `get_artifact_schema`
 - `render_artifact`
+- `get_artifact`
 - `patch_artifact`
-- `lint_artifact`
-- `export_artifact`
 - `list_artifacts`
+- `export_artifact`
+- `get_artifact_schema`
+- `compile_view_tree`
+- `lint_view_tree`
+- `list_design_systems`
+- `get_design_system_summary`
+- `get_local_model_status`
+- `recommend_studio_model`
+- `download_studio_model`
+- `cancel_model_download`
+- `list_themes`
+- `preview_theme`
+- `retheme_artifact`
+- `rerender_artifact`
 
-It also serves:
+It serves:
 
-- `ui://web-gui/runtime/v0.1.css`
-- `ui://web-gui/runtime/v0.1.js`
-- `ui://web-gui/artifacts/{artifact_id}`
+- `ui://gui2/runtime/v0.3.css`
+- `ui://gui2/runtime/v0.3.js`
+- `ui://gui2/artifacts/{artifact_id}`
 
-## Pattern Families
+## Render An Artifact
 
-`v0.1` patterns remain supported:
+`render_artifact` accepts compact semantic v0.3 specs:
 
-- `implementation_plan`
-- `code_review_explainer`
-- `design_variant_grid`
-- `research_report`
-- `custom_editor`
+```json
+{
+  "spec": {
+    "v": "0.3",
+    "artifact": "implementation_plan",
+    "title": "Queue Backpressure Plan",
+    "audience": "engineer",
+    "density": "compact",
+    "sections": [
+      {
+        "kind": "summary",
+        "items": [
+          { "label": "Risk", "value": "Medium", "tone": "warning" }
+        ]
+      },
+      {
+        "kind": "checklist",
+        "title": "Acceptance",
+        "items": [
+          { "text": "Default response returns a ui:// resource" }
+        ]
+      }
+    ]
+  },
+  "quality": "studio",
+  "delivery": "mcp_app_resource"
+}
+```
 
-`v0.2` adds Chrome-first artifact families:
+Default delivery returns compact metadata plus a `ui://gui2/artifacts/{artifact_id}`
+resource URI. Use `delivery = "static_html"` or `return_html_to_model = true` only
+when the caller explicitly needs full HTML in the tool response.
 
-- `approach_comparison`
-- `visual_direction_board`
-- `implementation_handoff`
-- `pr_review_workspace`
-- `pr_author_writeup`
-- `module_map`
-- `design_system_reference`
-- `component_variant_matrix`
-- `animation_tuner`
-- `clickable_flow`
-- `diagram_sheet`
-- `annotated_flowchart`
-- `slide_deck`
-- `feature_explainer`
-- `concept_explainer`
-- `status_report`
-- `incident_report`
-- `triage_board`
-- `feature_flag_editor`
-- `prompt_tuner`
+## Studio Compiler
 
-## v0.2 Interactions
+v0.3 is studio-only. The server builds a deterministic `RenderPlan`, asks a local
+Ollama model to produce ViewTree JSON, validates and lints that ViewTree, then
+renders deterministic HTML. There is no deterministic fallback in normal rendering:
+if Ollama is unreachable, the model is missing, or validation fails after one repair
+retry, the render fails closed.
 
-Use `v = "0.2"` when an artifact needs richer local behavior:
+Model providers:
 
-- tabs, filters, collapsibles, copy/export buttons
-- sliders and replay controls
-- keyboard slide navigation
-- clickable diagram inspectors
-- drag/reorder boards
-- dependency-aware toggles
-- live prompt-template previews
+- `stub`: test provider that returns a known valid ViewTree.
+- `ollama`: local default provider; posts to `/api/generate` and validates ViewTree JSON.
+- `auto`: resolves to Ollama unless `WEB_GUI_RENDERER_PROVIDER` overrides it.
 
-Prototype and editor surfaces use sandboxed `iframe srcdoc` documents with
-`sandbox="allow-scripts"`. The sandbox does not allow same-origin access or network
-requests. Model output remains declarative and escaped; only the known renderer
-runtime executes.
+Default local model:
+
+```bash
+ollama pull qwen2.5-coder:14b
+```
+
+`recommend_studio_model` also lists larger quality targets for stronger hardware:
+`qwen3.6:27b` and `qwen3-coder-next:q4_K_M`.
+
+## Design Systems
+
+The bundled `gui2.default` pack includes:
+
+- light/dark modes
+- compact/normal/comfortable/presentation density layers
+- `neutral_pro`, `dense_engineering`, `executive_brief`, and `editorial_research` themes
+- component contracts for the built-in ViewTree nodes
+- recipes for plans, reviews, research, dashboards, and editors
+
+Figma import and Code Connect ingestion are intentionally out of scope for this pass.
+The design-system schemas keep provenance fields so those importers can be added later.
 
 ## Connect To Codex
-
-Add a local MCP server entry to your Codex config, using this repository as `cwd`:
 
 ```toml
 [mcp_servers.web_gui_mcp]
 command = "uv"
 args = ["run", "web-gui-mcp"]
-cwd = "/Users/hzuo/src/web-gui-mcp"
+cwd = "/Users/hzuo/src/gui-mcp"
 startup_timeout_sec = 20
 tool_timeout_sec = 60
 enabled = true
@@ -125,52 +163,19 @@ Without `uv`:
 [mcp_servers.web_gui_mcp]
 command = "python"
 args = ["-m", "web_gui_mcp.server"]
-cwd = "/Users/hzuo/src/web-gui-mcp"
+cwd = "/Users/hzuo/src/gui-mcp"
 startup_timeout_sec = 20
 tool_timeout_sec = 60
 enabled = true
 ```
 
-## Connect To Claude Code Or Cursor
-
-For Claude Code and Cursor configuration snippets, see [`README.agent.md`](README.agent.md).
-
-## Render An Artifact
-
-`render_artifact` accepts a compact semantic spec:
-
-```json
-{
-  "spec": {
-    "v": "0.2",
-    "artifact": "feature_explainer",
-    "title": "Rate Limiting Explainer",
-    "sections": [
-      {
-        "kind": "tabs",
-        "title": "How it works",
-        "tabs": [
-          { "id": "tldr", "label": "TL;DR", "body": "Requests are keyed by account and route." },
-          { "id": "path", "label": "Path", "body": "Middleware increments usage and emits headers." }
-        ]
-      }
-    ]
-  },
-  "delivery": "static_html"
-}
-```
-
-Use `delivery = "mcp_app"` or `delivery = "resource_only"` when you want a stored
-`ui://web-gui/artifacts/{artifact_id}` URI instead of returning full HTML through the
-tool response.
-
 ## Safety
 
-- All model-provided text is HTML-escaped.
-- `html_preview` is escaped text by default.
-- v0.2 prototype/editor sections use sandboxed iframe `srcdoc` documents.
-- Generated interactions use deterministic runtime code; model-generated JavaScript is not allowed.
+- All model-provided text is escaped before rendering.
+- ViewTree nodes are allowlisted and validated with Pydantic.
+- Props named like raw HTML, CSS, scripts, `srcdoc`, or event handlers are rejected.
+- Bind paths must resolve against the validated `ArtifactSpec`.
 - JSON state embedded in `<script type="application/json">` escapes `<`, `>`, `&`,
-  U+2028, and U+2029 to prevent `</script>` breakout.
-- The renderer does not execute or copy arbitrary model-generated JavaScript.
-- CSS, HTML structure, and optional local runtime behavior are deterministic.
+  U+2028, and U+2029.
+- The renderer never executes model-generated JavaScript.
+- The only runtime script is deterministic server-owned code for copy/export and tabs.

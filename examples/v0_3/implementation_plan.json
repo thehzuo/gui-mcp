@@ -1,0 +1,38 @@
+{
+  "v": "0.3",
+  "artifact": "implementation_plan",
+  "title": "Queue Backpressure Implementation Plan",
+  "subtitle": "Compiler-first upgrade with deterministic rendering",
+  "audience": "engineer",
+  "density": "compact",
+  "sections": [
+    {
+      "kind": "summary",
+      "title": "Status",
+      "items": [
+        { "label": "Scope", "value": "ViewTree compiler and renderer", "tone": "info" },
+        { "label": "Risk", "value": "Medium", "tone": "warning" },
+        { "label": "Target", "value": "Compact MCP output", "tone": "good" }
+      ]
+    },
+    {
+      "kind": "timeline",
+      "title": "Phases",
+      "events": [
+        { "label": "Add schemas", "status": "done" },
+        { "label": "Compile ViewTree", "status": "active" },
+        { "label": "Render with design system", "status": "planned" }
+      ]
+    },
+    {
+      "kind": "checklist",
+      "title": "Acceptance",
+      "items": [
+        { "text": "Default response returns a ui:// resource" },
+        { "text": "Static HTML is opt-in" },
+        { "text": "Security tests pass", "priority": "high" }
+      ]
+    }
+  ],
+  "actions": [{ "kind": "copy_as_json", "label": "Copy artifact JSON" }]
+}

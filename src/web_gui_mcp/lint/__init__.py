@@ -1,3 +1,3 @@
-from web_gui_mcp.lint.artifact import lint_artifact_input
+from web_gui_mcp.lint.artifact import lint_view_tree
 
-__all__ = ["lint_artifact_input"]
+__all__ = ["lint_view_tree"]

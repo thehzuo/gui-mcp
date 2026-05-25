@@ -1,115 +1,73 @@
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
+from web_gui_mcp.compiler.local_model import compile_artifact
+from web_gui_mcp.design_system.resolver import resolve_design_system
+from web_gui_mcp.design_system.store import DesignSystemStore
 from web_gui_mcp.render.artifact import render_artifact_to_html
 from web_gui_mcp.schema.artifact import ArtifactSpec
+from web_gui_mcp.schema.design_system import DesignSystemSelection
+from web_gui_mcp.schema.model import RendererModelConfig
+from web_gui_mcp.schema.view_tree import ViewNode, ViewTree
 
 
-def test_model_text_is_escaped_across_text_and_attributes() -> None:
+def test_javascript_urls_are_not_rendered() -> None:
     spec = ArtifactSpec.model_validate(
         {
-            "v": "0.1",
+            "v": "0.3",
             "artifact": "research_report",
-            "title": "<script>alert(1)</script>",
+            "title": "Sources",
             "sections": [
                 {
                     "kind": "source_list",
-                    "title": "Sources",
-                    "sources": [
-                        {
-                            "title": "<img src=x onerror=alert(1)>",
-                            "url": "javascript:alert(1)",
-                            "note": "</script><script>alert(1)</script>",
-                        }
-                    ],
+                    "sources": [{"title": "bad", "url": "javascript:alert(1)"}],
                 }
             ],
         }
     )
-    html = render_artifact_to_html(spec).html
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
-    assert "&lt;img src=x onerror=alert(1)&gt;" in html
-    assert "href=\"javascript:alert(1)\"" not in html
-    assert "</script><script>alert(1)</script>" not in html
+    store = DesignSystemStore()
+    selection = DesignSystemSelection()
+    pack = store.get()
+    view_tree = ViewTree(
+        root=ViewNode(
+            type="page",
+            children=[
+                ViewNode(type="hero", bind="/"),
+                ViewNode(
+                    type="section",
+                    bind="/sections/0",
+                    children=[ViewNode(type="source_list", bind="/sections/0")],
+                ),
+            ],
+        )
+    )
+    html = render_artifact_to_html(spec, view_tree, resolve_design_system(pack, selection)).html
+    assert 'href="javascript:alert(1)"' not in html
 
 
-def test_no_model_generated_inline_handlers_are_rendered() -> None:
+def test_raw_html_view_node_is_rejected_before_rendering() -> None:
+    with pytest.raises(ValidationError):
+        ViewTree.model_validate({"root": {"type": "page", "children": [{"type": "card", "props": {"html": "<script>alert(1)</script>"}}]}})
+
+
+def test_ollama_provider_failure_fails_closed_without_network_requirement() -> None:
     spec = ArtifactSpec.model_validate(
         {
-            "v": "0.1",
-            "artifact": "design_variant_grid",
-            "title": "Preview",
-            "sections": [
-                {
-                    "kind": "variant_grid",
-                    "title": "Variants",
-                    "variants": [
-                        {
-                            "id": "x",
-                            "name": "X",
-                            "description": "Preview",
-                            "html_preview": "<a href=\"javascript:alert(1)\" onclick=\"alert(2)\">bad</a>",
-                        }
-                    ],
-                }
-            ],
+            "v": "0.3",
+            "artifact": "implementation_plan",
+            "title": "Fallback",
+            "sections": [{"kind": "summary", "items": [{"label": "A", "value": "B"}]}],
         }
     )
-    html = render_artifact_to_html(spec).html
-    assert '<a href="javascript:alert(1)" onclick="alert(2)">bad</a>' not in html
-    assert "&lt;a href=&quot;javascript:alert(1)&quot; onclick=&quot;alert(2)&quot;&gt;bad&lt;/a&gt;" in html
-
-
-def test_v02_sandbox_escapes_model_text_and_script_breakout() -> None:
-    spec = ArtifactSpec.model_validate(
-        {
-            "v": "0.2",
-            "artifact": "prompt_tuner",
-            "title": "Sandbox attack",
-            "sections": [
-                {
-                    "kind": "prompt_tuner",
-                    "title": "Prompt",
-                    "template": "</script><script>alert(1)</script> {{name}}",
-                    "variables": [
-                        {
-                            "name": "name",
-                            "label": "Name",
-                            "value": "<img src=x onerror=alert(1)>",
-                        }
-                    ],
-                }
-            ],
-        }
-    )
-    html = render_artifact_to_html(spec).html
-    assert "</script><script>alert(1)</script>" not in html
-    assert "&amp;lt;/script&amp;gt;&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;" in html
-    assert "&amp;lt;img src=x onerror=alert(1)&amp;gt;" in html
-    assert "allow-same-origin" not in html
-
-
-def test_v02_copyable_assets_do_not_render_raw_css_or_html() -> None:
-    spec = ArtifactSpec.model_validate(
-        {
-            "v": "0.2",
-            "artifact": "diagram_sheet",
-            "title": "Assets",
-            "sections": [
-                {
-                    "kind": "copyable_asset_grid",
-                    "title": "Assets",
-                    "assets": [
-                        {
-                            "id": "css",
-                            "title": "CSS",
-                            "kind": "css",
-                            "content": "body{background:url(javascript:alert(1))}</style><script>alert(1)</script>",
-                        }
-                    ],
-                }
-            ],
-        }
-    )
-    html = render_artifact_to_html(spec).html
-    assert "</style><script>alert(1)</script>" not in html
-    assert "&lt;/style&gt;&lt;script&gt;alert(1)&lt;/script&gt;" in html
+    store = DesignSystemStore()
+    selection = DesignSystemSelection()
+    pack = store.get()
+    with pytest.raises(RuntimeError):
+        compile_artifact(
+            spec=spec,
+            pack=pack,
+            selection=selection,
+            model_config=RendererModelConfig(provider="ollama", endpoint="http://127.0.0.1:9"),
+        )

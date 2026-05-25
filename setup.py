@@ -4,8 +4,8 @@ from setuptools import find_packages, setup
 
 setup(
     name="web-gui-mcp",
-    version="0.1.0",
-    description="Python MCP server that renders Web GUI ArtifactSpec JSON into HTML.",
+    version="0.3.0",
+    description="Python MCP server that compiles GUI2 ArtifactSpec JSON into design-system-aware HTML.",
     package_dir={"": "src"},
     packages=find_packages("src"),
     python_requires=">=3.11",

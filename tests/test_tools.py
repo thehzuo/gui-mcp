@@ -1,27 +1,48 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
+from web_gui_mcp.design_system.store import DesignSystemStore
 from web_gui_mcp.mcp_resources import artifact_resource_handler
 from web_gui_mcp.mcp_tools import (
+    cancel_model_download_handler,
+    compile_view_tree_handler,
+    download_studio_model_handler,
     export_artifact_handler,
+    get_artifact_handler,
     get_artifact_schema_handler,
-    lint_artifact_handler,
+    get_design_system_summary_handler,
+    get_local_model_status_handler,
     list_artifacts_handler,
+    list_design_systems_handler,
+    list_themes_handler,
     patch_artifact_handler,
+    preview_theme_handler,
+    recommend_studio_model_handler,
     render_artifact_handler,
-    search_artifact_patterns_handler,
+    rerender_artifact_handler,
+    retheme_artifact_handler,
 )
 from web_gui_mcp.schema.artifact import ArtifactSpec
+from web_gui_mcp.schema.design_system import DesignSystemSelection
 from web_gui_mcp.schema.tool_io import (
+    CancelModelDownloadInput,
+    CompileViewTreeInput,
+    DownloadStudioModelInput,
     ExportArtifactInput,
+    GetArtifactInput,
     GetArtifactSchemaInput,
+    GetDesignSystemSummaryInput,
     JsonPatchOp,
-    LintArtifactInput,
     ListArtifactsInput,
+    ListThemesInput,
+    LocalModelStatusInput,
     PatchArtifactInput,
+    PreviewThemeInput,
     RenderArtifactInput,
-    SearchArtifactPatternsInput,
+    RerenderArtifactInput,
+    RethemeArtifactInput,
 )
 from web_gui_mcp.store.memory import MemoryArtifactStore
 
@@ -29,113 +50,150 @@ from web_gui_mcp.store.memory import MemoryArtifactStore
 def _spec() -> ArtifactSpec:
     return ArtifactSpec.model_validate(
         {
-            "v": "0.1",
+            "v": "0.3",
             "artifact": "implementation_plan",
             "title": "Tool Spec",
             "sections": [
-                {
-                    "kind": "summary",
-                    "items": [{"label": "Status", "value": "Draft", "tone": "info"}],
-                }
+                {"kind": "summary", "items": [{"label": "Status", "value": "Draft", "tone": "info"}]}
             ],
         }
     )
 
 
-def test_pattern_search_and_schema() -> None:
-    found = search_artifact_patterns_handler(
-        SearchArtifactPatternsInput(query="review", use_case="code_review")
-    )
-    assert "code_review_explainer" in [pattern.id for pattern in found.patterns]
-    schema = get_artifact_schema_handler(GetArtifactSchemaInput(pattern_id="implementation_plan"))
-    assert schema.example_minimal["artifact"] == "implementation_plan"
-    assert "properties" in schema.schema_
-
-
-def test_render_list_resource_and_export() -> None:
-    store = MemoryArtifactStore()
-    output = render_artifact_handler(
-        RenderArtifactInput(spec=_spec(), delivery="mcp_app"),
-        store,
-    )
+def test_render_default_is_compact_resource_response() -> None:
+    artifact_store = MemoryArtifactStore()
+    design_store = DesignSystemStore()
+    output = render_artifact_handler(RenderArtifactInput(spec=_spec(), model="stub"), artifact_store, design_store)
     assert output.html is None
-    assert output.resource_uri == f"ui://web-gui/artifacts/{output.artifact_id}"
-    assert output.byte_size > 1000
+    assert output.resource_uri == f"ui://gui2/artifacts/{output.artifact_id}"
+    assert output.lint.ok
 
-    listed = list_artifacts_handler(ListArtifactsInput(), store)
-    assert [item.artifact_id for item in listed.artifacts] == [output.artifact_id]
-
-    html = artifact_resource_handler(output.artifact_id, store)
+    html = artifact_resource_handler(output.artifact_id, artifact_store)
     assert "Tool Spec" in html
 
-    exported_json = export_artifact_handler(
-        ExportArtifactInput(artifact_id=output.artifact_id, format="json"),
-        store,
-    )
-    assert json.loads(exported_json.content)["title"] == "Tool Spec"
-    exported_markdown = export_artifact_handler(
-        ExportArtifactInput(artifact_id=output.artifact_id, format="markdown"),
-        store,
-    )
-    assert "# Tool Spec" in exported_markdown.content
-    exported_prompt = export_artifact_handler(
-        ExportArtifactInput(artifact_id=output.artifact_id, format="prompt"),
-        store,
-    )
-    assert "ArtifactSpec JSON" in exported_prompt.content
 
-
-def test_static_html_delivery_returns_html() -> None:
-    store = MemoryArtifactStore()
+def test_static_html_delivery_is_opt_in() -> None:
+    artifact_store = MemoryArtifactStore()
+    design_store = DesignSystemStore()
     output = render_artifact_handler(
-        RenderArtifactInput(spec=_spec(), delivery="static_html"),
-        store,
+        RenderArtifactInput(spec=_spec(), delivery="static_html", model="stub"),
+        artifact_store,
+        design_store,
     )
     assert output.html is not None
     assert output.resource_uri is None
 
 
-def test_patch_artifact_revalidates_and_increments_revision() -> None:
-    store = MemoryArtifactStore()
-    rendered = render_artifact_handler(RenderArtifactInput(spec=_spec()), store)
+def test_get_list_patch_export_and_rerender() -> None:
+    artifact_store = MemoryArtifactStore()
+    design_store = DesignSystemStore()
+    rendered = render_artifact_handler(RenderArtifactInput(spec=_spec(), model="stub"), artifact_store, design_store)
+
+    listed = list_artifacts_handler(ListArtifactsInput(), artifact_store)
+    assert [item.artifact_id for item in listed.artifacts] == [rendered.artifact_id]
+
+    fetched = get_artifact_handler(GetArtifactInput(artifact_id=rendered.artifact_id), artifact_store)
+    assert fetched.html is None
+    assert fetched.view_tree is not None
+
     patched = patch_artifact_handler(
         PatchArtifactInput(
             artifact_id=rendered.artifact_id,
-            delivery="static_html",
-            delta=[
-                JsonPatchOp(op="replace", path="/title", value="Patched Spec"),
-                JsonPatchOp(op="replace", path="/sections/0/items/0/value", value="Ready"),
-            ],
+            model="stub",
+            delta=[JsonPatchOp(op="replace", path="/title", value="Patched Spec")],
         ),
-        store,
+        artifact_store,
+        design_store,
     )
     assert patched.revision == 2
-    assert patched.html is not None
-    assert "Patched Spec" in patched.html
-    assert store.get(rendered.artifact_id).spec.title == "Patched Spec"  # type: ignore[union-attr]
+    assert artifact_store.get(rendered.artifact_id).spec.title == "Patched Spec"  # type: ignore[union-attr]
 
-
-def test_lint_artifact_reports_security_issues() -> None:
-    spec = ArtifactSpec.model_validate(
-        {
-            "v": "0.1",
-            "artifact": "implementation_plan",
-            "title": "Risky",
-            "sections": [
-                {
-                    "kind": "narrative",
-                    "title": "Body",
-                    "body": "<img src=x onerror=alert(1)>",
-                }
-            ],
-        }
+    exported = export_artifact_handler(
+        ExportArtifactInput(artifact_id=rendered.artifact_id, format="json"),
+        artifact_store,
     )
-    spec_lint = lint_artifact_handler(LintArtifactInput(spec=spec, checks=["security"]))
-    assert spec_lint.ok
-    assert spec_lint.issues[0].severity == "warning"
+    assert json.loads(exported.content)["spec"]["title"] == "Patched Spec"
 
-    html_lint = lint_artifact_handler(
-        LintArtifactInput(html="<img src=x onerror=alert(1)>", checks=["security"])
+    rerendered = rerender_artifact_handler(
+        RerenderArtifactInput(artifact_id=rendered.artifact_id, model="stub"),
+        artifact_store,
+        design_store,
     )
-    assert not html_lint.ok
-    assert html_lint.issues[0].severity == "error"
+    assert rerendered.lint.ok
+
+
+def test_design_system_and_compiler_tools() -> None:
+    design_store = DesignSystemStore()
+    assert list_design_systems_handler(design_store).design_systems[0]["id"] == "gui2.default"
+    themes = list_themes_handler(ListThemesInput(), design_store)
+    assert "dense_engineering" in themes.themes
+
+    summary = get_design_system_summary_handler(GetDesignSystemSummaryInput(), design_store)
+    assert "summary_strip" in summary.summary.allowed_nodes
+
+    preview = preview_theme_handler(
+        PreviewThemeInput(design_system=DesignSystemSelection(theme="dense_engineering")),
+        design_store,
+    )
+    assert "--gui2-color-surface-canvas" in preview.css
+    assert "Theme Preview" in preview.html
+
+    compiled = compile_view_tree_handler(
+        CompileViewTreeInput(spec=_spec(), model="stub"),
+        design_store,
+    )
+    assert compiled.view_tree.root.props["compiled_by"] == "stub"
+
+
+def test_local_model_tools(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "web_gui_mcp.mcp_tools.get_ollama_model_status",
+        lambda config: SimpleNamespace(
+            provider="ollama",
+            endpoint="http://127.0.0.1:11434",
+            model="qwen2.5-coder:14b",
+            reachable=True,
+            installed=True,
+            available_models=["qwen2.5-coder:14b"],
+            message="installed",
+        ),
+    )
+    monkeypatch.setattr(
+        "web_gui_mcp.mcp_tools.pull_ollama_model",
+        lambda config, model: {"status": "success"},
+    )
+    status = get_local_model_status_handler(LocalModelStatusInput())
+    assert status.model == "qwen2.5-coder:14b"
+
+    recommended = recommend_studio_model_handler()
+    assert recommended.default_model == "qwen2.5-coder:14b"
+    assert recommended.recommendations[0].pull_command == "ollama pull qwen2.5-coder:14b"
+
+    cancelled = cancel_model_download_handler(CancelModelDownloadInput())
+    assert cancelled.status == "not_supported"
+
+    downloaded = download_studio_model_handler(DownloadStudioModelInput(model="qwen2.5-coder:14b"))
+    assert downloaded.model == "qwen2.5-coder:14b"
+    assert downloaded.ok is True
+
+
+def test_retheme_artifact_changes_design_system_selection() -> None:
+    artifact_store = MemoryArtifactStore()
+    design_store = DesignSystemStore()
+    rendered = render_artifact_handler(RenderArtifactInput(spec=_spec(), model="stub"), artifact_store, design_store)
+    rethemed = retheme_artifact_handler(
+        RethemeArtifactInput(
+            artifact_id=rendered.artifact_id,
+            design_system=DesignSystemSelection(theme="executive_brief", mode="dark"),
+        ),
+        artifact_store,
+        design_store,
+    )
+    assert rethemed.design_system.theme == "executive_brief"
+    assert rethemed.artifact_id == rendered.artifact_id
+
+
+def test_schema_tool_returns_v03_schema() -> None:
+    schema = get_artifact_schema_handler(GetArtifactSchemaInput())
+    assert schema.example_minimal["v"] == "0.3"
+    assert "sections" in schema.schema_["properties"]

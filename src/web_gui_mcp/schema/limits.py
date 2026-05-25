@@ -1,4 +1,4 @@
-"""Centralized schema limits for v0.1."""
+"""Centralized schema limits for compact v0.3 artifacts."""
 
 MAX_ACTIONS = 8
 MAX_BODY_LENGTH = 12_000

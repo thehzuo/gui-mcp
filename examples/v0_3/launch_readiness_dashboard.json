@@ -1,0 +1,42 @@
+{
+  "v": "0.3",
+  "artifact": "launch_readiness_dashboard",
+  "title": "Billing Launch Readiness",
+  "audience": "executive",
+  "density": "normal",
+  "design_system": {
+    "pack_id": "gui2.default",
+    "theme": "executive_brief",
+    "mode": "light",
+    "density": "normal"
+  },
+  "sections": [
+    {
+      "kind": "summary",
+      "title": "Launch state",
+      "items": [
+        { "label": "Decision", "value": "Hold for one fix", "tone": "warning" },
+        { "label": "Readiness", "value": "83%", "tone": "info" },
+        { "label": "Owner", "value": "Billing platform", "tone": "neutral" }
+      ]
+    },
+    {
+      "kind": "matrix",
+      "title": "Risk Matrix",
+      "x_axis": "Area",
+      "y_axis": "Severity",
+      "cells": [
+        { "x": "Payments", "y": "High", "label": "Retry idempotency gap", "tone": "danger" },
+        { "x": "Support", "y": "Medium", "label": "Runbook pending", "tone": "warning" }
+      ]
+    },
+    {
+      "kind": "timeline",
+      "title": "Next 48 hours",
+      "events": [
+        { "label": "Patch idempotency", "status": "active" },
+        { "label": "Refresh go/no-go", "status": "planned" }
+      ]
+    }
+  ]
+}

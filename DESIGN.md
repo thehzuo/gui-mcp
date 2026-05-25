@@ -1,18 +1,41 @@
-# Web GUI MCP Design
+# GUI2 Artifact MCP Design
 
-This implementation follows the local design document supplied for the MVP:
-`/Users/hzuo/Downloads/gui2_artifact_mcp_python_design_doc (1).md`.
+This repo now implements the v0.3 compiler architecture:
 
-The implemented scope is the v0.1 static-first Python port:
+```txt
+ArtifactSpec
+-> local Ollama studio compiler
+-> RenderPlan / validated ViewTree
+-> DesignSystemPack resolver
+-> deterministic HTML compiler
+-> static HTML or ui:// resource
+```
+
+Core boundaries:
+
+- The remote model emits compact semantic `ArtifactSpec` JSON.
+- The local model may choose composition by producing a validated `ViewTree`.
+- The design system controls tokens, themes, component contracts, layouts, and recipes.
+- The renderer controls HTML, CSS variables, escaping, CSP, and deterministic runtime behavior.
+
+Implemented scope:
 
 - Python 3.11+
-- official MCP Python SDK with FastMCP
-- Pydantic v2 schema validation
-- deterministic single-file HTML rendering
-- in-memory artifact storage
-- `ui://web-gui/artifacts/{artifact_id}` resource-shaped delivery
-- pytest coverage for schema, rendering, security, patching, tools, and exports
+- FastMCP tool/resource server
+- Pydantic v2 v0.3 schemas
+- strict ViewTree node allowlist and bind-path validation
+- bundled `gui2.default` design-system pack
+- studio-only render mode
+- stub test provider and Ollama local model provider
+- fail-closed studio compilation with one validation repair retry
+- in-memory and filesystem artifact stores
+- compact default MCP responses with `ui://gui2/artifacts/{artifact_id}`
+- pytest coverage for schemas, compilation, rendering, design-system tools, security, patching, exports, and resources
 
-The v0.2 upgrade adds Chrome-first Studio Sheet artifacts, sandboxed prototype/editor
-sections, deterministic interaction primitives, twenty richer pattern families, and
-Playwright Chromium smoke coverage.
+Out of scope for this pass:
+
+- Figma REST import
+- Figma MCP context import
+- Code Connect scanning
+- screenshot QA or visual repair loops
+- arbitrary raw HTML/CSS/JavaScript rendering

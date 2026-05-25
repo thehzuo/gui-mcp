@@ -1,7 +1,7 @@
 [project]
 name = "web-gui-mcp"
-version = "0.1.0"
-description = "Python MCP server that renders Web GUI ArtifactSpec JSON into deterministic HTML artifacts."
+version = "0.3.0"
+description = "Python MCP server that compiles compact GUI2 ArtifactSpec JSON into design-system-aware HTML artifacts."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

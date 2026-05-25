@@ -1,0 +1,36 @@
+{
+  "v": "0.3",
+  "artifact": "research_report",
+  "title": "Local Compiler Evidence Review",
+  "audience": "team",
+  "density": "normal",
+  "sections": [
+    {
+      "kind": "summary",
+      "title": "Conclusion",
+      "items": [
+        { "label": "Direction", "value": "Use semantic specs plus local composition", "tone": "good" },
+        { "label": "Token impact", "value": "Keep full HTML out of default responses", "tone": "info" }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Evidence",
+      "columns": [
+        { "key": "claim", "label": "Claim" },
+        { "key": "evidence", "label": "Evidence" }
+      ],
+      "rows": [
+        { "claim": "Fixed renderers are rigid", "evidence": "All composition is encoded in Python branches." },
+        { "claim": "ViewTree keeps safety", "evidence": "Model output validates against allowed nodes." }
+      ]
+    },
+    {
+      "kind": "source_list",
+      "title": "Sources",
+      "sources": [
+        { "title": "Internal v3 plan", "note": "Compiler architecture and design-system boundary" }
+      ]
+    }
+  ]
+}

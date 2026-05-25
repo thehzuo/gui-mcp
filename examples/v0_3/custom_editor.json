@@ -1,0 +1,33 @@
+{
+  "v": "0.3",
+  "artifact": "custom_editor",
+  "title": "Launch Triage Editor",
+  "audience": "team",
+  "density": "normal",
+  "sections": [
+    {
+      "kind": "summary",
+      "title": "Queue",
+      "items": [
+        { "label": "Open", "value": "3", "tone": "warning" },
+        { "label": "Blocked", "value": "1", "tone": "danger" }
+      ]
+    },
+    {
+      "kind": "board",
+      "title": "Work",
+      "columns": [
+        {
+          "id": "todo",
+          "title": "Todo",
+          "cards": [{ "id": "qa", "title": "QA smoke", "body": "Run focused launch flow." }]
+        },
+        {
+          "id": "blocked",
+          "title": "Blocked",
+          "cards": [{ "id": "legal", "title": "Legal copy", "tone": "warning" }]
+        }
+      ]
+    }
+  ]
+}

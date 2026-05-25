@@ -10,12 +10,12 @@ if str(SRC) not in sys.path:
 
 
 def example_paths() -> list[Path]:
-    return sorted((ROOT / "examples").rglob("*.json"))
+    return sorted((ROOT / "examples" / "v0_3").glob("*.json"))
 
 
 def v01_example_paths() -> list[Path]:
-    return sorted((ROOT / "examples").glob("*.json"))
+    return []
 
 
 def v02_example_paths() -> list[Path]:
-    return sorted((ROOT / "examples" / "v0_2").glob("*.json"))
+    return []

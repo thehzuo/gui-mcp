@@ -6,104 +6,85 @@ import pytest
 from pydantic import ValidationError
 
 from web_gui_mcp.schema.artifact import ArtifactSpec
+from web_gui_mcp.schema.design_system import DesignSystemSelection
+from web_gui_mcp.schema.model import RendererModelConfig
+from web_gui_mcp.schema.tool_io import RenderArtifactInput
+from web_gui_mcp.schema.view_tree import ViewNode, ViewTree
 
-from .conftest import example_paths, v01_example_paths, v02_example_paths
+from .conftest import example_paths
 
 
-def test_all_examples_validate() -> None:
-    paths = example_paths()
-    assert len(v01_example_paths()) == 5
-    assert len(v02_example_paths()) == 20
-    assert len(paths) == 25
-    for path in paths:
+def test_v03_examples_validate() -> None:
+    for path in example_paths():
         spec = ArtifactSpec.model_validate(json.loads(path.read_text(encoding="utf-8")))
-        assert spec.title
+        assert spec.v == "0.3"
         assert spec.sections
 
 
-def test_unknown_section_kind_is_rejected() -> None:
-    payload = {
-        "v": "0.1",
-        "artifact": "implementation_plan",
-        "title": "Bad section",
-        "sections": [{"kind": "raw_html", "html": "<script>alert(1)</script>"}],
-    }
+def test_unknown_view_node_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        ArtifactSpec.model_validate(payload)
+        ViewTree.model_validate({"root": {"type": "page", "children": [{"type": "raw_html"}]}})
 
 
-def test_unknown_action_kind_is_rejected() -> None:
-    payload = {
-        "v": "0.1",
-        "artifact": "implementation_plan",
-        "title": "Bad action",
-        "sections": [{"kind": "summary", "items": [{"label": "A", "value": "B"}]}],
-        "actions": [{"kind": "run_javascript", "label": "Run", "script": "alert(1)"}],
-    }
+def test_unsafe_props_are_rejected() -> None:
     with pytest.raises(ValidationError):
-        ArtifactSpec.model_validate(payload)
-
-
-def test_v02_rejects_invalid_interaction_name() -> None:
-    payload = {
-        "v": "0.2",
-        "artifact": "approach_comparison",
-        "title": "Bad interaction",
-        "sections": [{"kind": "summary", "items": [{"label": "A", "value": "B"}]}],
-        "interactions": [{"kind": "run_script"}],
-    }
+        ViewNode.model_validate({"type": "card", "props": {"onclick": "alert(1)"}})
     with pytest.raises(ValidationError):
-        ArtifactSpec.model_validate(payload)
+        ViewNode.model_validate({"type": "card", "props": {"html": "<b>bad</b>"}})
 
 
-def test_v02_rejects_invalid_prototype_link() -> None:
-    payload = {
-        "v": "0.2",
-        "artifact": "clickable_flow",
-        "title": "Bad flow",
-        "sections": [
+def test_bind_path_validation() -> None:
+    ViewNode.model_validate({"type": "summary_strip", "bind": "/sections/0"})
+    with pytest.raises(ValidationError):
+        ViewNode.model_validate({"type": "summary_strip", "bind": "../secrets"})
+
+
+def test_design_system_selection_and_model_config_validate() -> None:
+    selection = DesignSystemSelection(theme="dense_engineering", mode="dark", density="compact")
+    assert selection.pack_id == "gui2.default"
+    assert RendererModelConfig().provider == "ollama"
+    assert RendererModelConfig().model == "qwen2.5-coder:14b"
+    RendererModelConfig(provider="ollama", endpoint="http://127.0.0.1:11434")
+    with pytest.raises(ValidationError):
+        RendererModelConfig(provider="ollama", endpoint="https://api.example.com")
+    with pytest.raises(ValidationError):
+        RendererModelConfig(provider="disabled")
+
+
+def test_artifact_spec_rejects_embedded_view_tree() -> None:
+    with pytest.raises(ValidationError):
+        ArtifactSpec.model_validate(
             {
-                "kind": "prototype_flow",
-                "title": "Flow",
-                "screens": [{"id": "a", "title": "A", "body": "A"}],
-                "links": [{"from": "a", "to": "missing", "label": "Bad"}],
+                "v": "0.3",
+                "artifact": "implementation_plan",
+                "title": "Invalid",
+                "sections": [{"kind": "summary", "items": [{"label": "A", "value": "B"}]}],
+                "view_tree": {"root": {"type": "page"}},
             }
-        ],
-    }
-    with pytest.raises(ValidationError):
-        ArtifactSpec.model_validate(payload)
+        )
 
 
-def test_v02_rejects_invalid_dependency_reference() -> None:
-    payload = {
-        "v": "0.2",
-        "artifact": "feature_flag_editor",
-        "title": "Bad flags",
-        "sections": [
+def test_render_input_is_studio_only() -> None:
+    input_data = RenderArtifactInput(
+        spec=ArtifactSpec.model_validate(
             {
-                "kind": "dependency_toggle_list",
-                "title": "Flags",
-                "toggles": [{"id": "retry", "label": "Retry", "depends_on": ["queue"]}],
+                "v": "0.3",
+                "artifact": "implementation_plan",
+                "title": "Studio",
+                "sections": [{"kind": "summary", "items": [{"label": "A", "value": "B"}]}],
             }
-        ],
-    }
+        )
+    )
+    assert input_data.quality == "studio"
     with pytest.raises(ValidationError):
-        ArtifactSpec.model_validate(payload)
-
-
-def test_v02_rejects_invalid_sandbox_declaration() -> None:
-    payload = {
-        "v": "0.2",
-        "artifact": "prompt_tuner",
-        "title": "Unsafe sandbox",
-        "sections": [
+        RenderArtifactInput.model_validate(
             {
-                "kind": "prompt_tuner",
-                "title": "Prompt",
-                "template": "Hello",
-                "sandbox": {"allow_scripts": True, "allow_same_origin": True, "allow_network": False},
+                "spec": {
+                    "v": "0.3",
+                    "artifact": "implementation_plan",
+                    "title": "Cheap",
+                    "sections": [{"kind": "summary", "items": [{"label": "A", "value": "B"}]}],
+                },
+                "quality": "cheap",
             }
-        ],
-    }
-    with pytest.raises(ValidationError):
-        ArtifactSpec.model_validate(payload)
+        )
