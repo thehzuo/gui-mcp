@@ -7,7 +7,7 @@ The v0.3 pipeline is:
 
 ```txt
 ArtifactSpec
--> local Ollama studio compiler
+-> studio model compiler
 -> RenderPlan / validated ViewTree
 -> DesignSystemPack resolver
 -> deterministic HTML compiler
@@ -23,7 +23,6 @@ compilation, design-system tokens, escaping, CSP, and deterministic runtime code
 uv sync
 uv run pytest
 uv run ruff check .
-ollama pull qwen2.5-coder:14b
 uv run python scripts/render_example.py examples/v0_3/implementation_plan.json /tmp/web-gui-plan.html
 ```
 
@@ -35,7 +34,6 @@ python -m venv .venv
 pip install -e ".[dev]"
 pytest
 ruff check .
-ollama pull qwen2.5-coder:14b
 python scripts/render_example.py examples/v0_3/implementation_plan.json /tmp/web-gui-plan.html
 ```
 
@@ -111,19 +109,28 @@ when the caller explicitly needs full HTML in the tool response.
 
 ## Studio Compiler
 
-v0.3 is studio-only. The server builds a deterministic `RenderPlan`, asks a local
-Ollama model to produce ViewTree JSON, validates and lints that ViewTree, then
-renders deterministic HTML. There is no deterministic fallback in normal rendering:
-if Ollama is unreachable, the model is missing, or validation fails after one repair
-retry, the render fails closed.
+v0.3 is studio-only. The server builds a deterministic `RenderPlan`, asks the
+configured model provider to produce ViewTree JSON, validates and lints that
+ViewTree, then renders deterministic HTML. There is no deterministic fallback in
+normal rendering: if the model provider is unavailable or validation fails after
+one repair retry, the render fails closed.
 
 Model providers:
 
 - `stub`: test provider that returns a known valid ViewTree.
-- `ollama`: local default provider; posts to `/api/generate` and validates ViewTree JSON.
-- `auto`: resolves to Ollama unless `WEB_GUI_RENDERER_PROVIDER` overrides it.
+- `openai`: default provider; uses `gpt-5.5` with medium reasoning via the OpenAI API.
+- `ollama`: optional local provider; posts to `/api/generate` and validates ViewTree JSON.
+- `auto`: resolves to OpenAI unless `WEB_GUI_RENDERER_PROVIDER` overrides it.
 
-Default local model:
+OpenAI configuration:
+
+```bash
+export OPENAI_API_KEY=...
+```
+
+The server also reads `.env.local` in the repo root. Do not commit that file.
+
+Optional local fallback model:
 
 ```bash
 ollama pull qwen2.5-coder:14b

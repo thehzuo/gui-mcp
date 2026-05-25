@@ -10,6 +10,7 @@ from web_gui_mcp.compiler.local_model import compile_artifact
 from web_gui_mcp.compiler.model_providers import (
     ModelCompileError,
     OllamaProvider,
+    OpenAIProvider,
     get_ollama_model_status,
     pull_ollama_model,
 )
@@ -80,7 +81,7 @@ def test_ollama_model_status_installed_and_missing(monkeypatch) -> None:
         return FakeResponse({"models": [{"name": "qwen2.5-coder:14b"}]})
 
     monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", installed_urlopen)
-    installed = get_ollama_model_status(RendererModelConfig())
+    installed = get_ollama_model_status(RendererModelConfig(provider="ollama", model="qwen2.5-coder:14b"))
     assert installed.reachable is True
     assert installed.installed is True
 
@@ -91,7 +92,7 @@ def test_ollama_model_status_installed_and_missing(monkeypatch) -> None:
         raise error.URLError("missing")
 
     monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", missing_urlopen)
-    missing = get_ollama_model_status(RendererModelConfig())
+    missing = get_ollama_model_status(RendererModelConfig(provider="ollama", model="qwen2.5-coder:14b"))
     assert missing.reachable is True
     assert missing.installed is False
 
@@ -102,7 +103,7 @@ def test_ollama_pull_success(monkeypatch) -> None:
         return FakeResponse({"status": "success"})
 
     monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", fake_urlopen)
-    assert pull_ollama_model(RendererModelConfig())["status"] == "success"
+    assert pull_ollama_model(RendererModelConfig(provider="ollama", model="qwen2.5-coder:14b"))["status"] == "success"
 
 
 def test_ollama_generation_success(monkeypatch) -> None:
@@ -116,7 +117,7 @@ def test_ollama_generation_success(monkeypatch) -> None:
 
     monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", fake_urlopen)
     spec, summary, render_plan = _compiler_inputs()
-    tree = OllamaProvider(RendererModelConfig()).generate_view_tree(
+    tree = OllamaProvider(RendererModelConfig(provider="ollama", model="qwen2.5-coder:14b")).generate_view_tree(
         artifact_spec=spec,
         design_system_summary=summary,
         render_plan=render_plan,
@@ -141,7 +142,7 @@ def test_invalid_ollama_output_repairs_once(monkeypatch) -> None:
 
     monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", fake_urlopen)
     spec, summary, render_plan = _compiler_inputs()
-    tree = OllamaProvider(RendererModelConfig()).generate_view_tree(
+    tree = OllamaProvider(RendererModelConfig(provider="ollama", model="qwen2.5-coder:14b")).generate_view_tree(
         artifact_spec=spec,
         design_system_summary=summary,
         render_plan=render_plan,
@@ -163,7 +164,7 @@ def test_invalid_ollama_output_fails_closed(monkeypatch) -> None:
     monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", fake_urlopen)
     spec, summary, render_plan = _compiler_inputs()
     with pytest.raises(ModelCompileError):
-        OllamaProvider(RendererModelConfig()).generate_view_tree(
+        OllamaProvider(RendererModelConfig(provider="ollama", model="qwen2.5-coder:14b")).generate_view_tree(
             artifact_spec=spec,
             design_system_summary=summary,
             render_plan=render_plan,
@@ -185,4 +186,126 @@ def test_unreachable_ollama_fails_closed(monkeypatch) -> None:
             pack=pack,
             selection=selection,
             model_config=RendererModelConfig(provider="ollama"),
+        )
+
+
+def test_openai_generation_success(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_urlopen(req, timeout=0):
+        captured["url"] = req.full_url
+        captured["headers"] = dict(req.header_items())
+        captured["payload"] = json.loads(req.data.decode("utf-8"))
+        return FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "root": {
+                                        "type": "page",
+                                        "children": [
+                                            {"type": "hero", "bind": "/"},
+                                            {
+                                                "type": "section",
+                                                "bind": "/sections/0",
+                                                "children": [{"type": "summary_strip", "bind": "/sections/0"}],
+                                            },
+                                        ],
+                                    }
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", fake_urlopen)
+    spec, summary, render_plan = _compiler_inputs()
+    tree = OpenAIProvider(RendererModelConfig(provider="openai")).generate_view_tree(
+        artifact_spec=spec,
+        design_system_summary=summary,
+        render_plan=render_plan,
+        quality="studio",
+    )
+    assert tree.root.type == "page"
+    assert captured["url"] == "https://api.openai.com/v1/chat/completions"
+    assert captured["payload"]["model"] == "gpt-5.5"  # type: ignore[index]
+    assert captured["payload"]["reasoning_effort"] == "medium"  # type: ignore[index]
+
+
+def test_invalid_openai_output_repairs_once(monkeypatch) -> None:
+    calls = {"generate": 0}
+
+    def fake_urlopen(req, timeout=0):
+        calls["generate"] += 1
+        if calls["generate"] == 1:
+            return FakeResponse({"choices": [{"message": {"content": "not json"}}]})
+        return FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "root": {
+                                        "type": "page",
+                                        "children": [
+                                            {"type": "hero", "bind": "/"},
+                                            {
+                                                "type": "section",
+                                                "bind": "/sections/0",
+                                                "children": [{"type": "summary_strip", "bind": "/sections/0"}],
+                                            },
+                                        ],
+                                    }
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", fake_urlopen)
+    spec, summary, render_plan = _compiler_inputs()
+    tree = OpenAIProvider(RendererModelConfig(provider="openai")).generate_view_tree(
+        artifact_spec=spec,
+        design_system_summary=summary,
+        render_plan=render_plan,
+        quality="studio",
+    )
+    assert tree.root.type == "page"
+    assert calls["generate"] == 2
+
+
+def test_invalid_openai_output_fails_closed(monkeypatch) -> None:
+    def fake_urlopen(req, timeout=0):
+        return FakeResponse({"choices": [{"message": {"content": "not json"}}]})
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("web_gui_mcp.compiler.model_providers.request.urlopen", fake_urlopen)
+    spec, summary, render_plan = _compiler_inputs()
+    with pytest.raises(ModelCompileError):
+        OpenAIProvider(RendererModelConfig(provider="openai")).generate_view_tree(
+            artifact_spec=spec,
+            design_system_summary=summary,
+            render_plan=render_plan,
+            quality="studio",
+        )
+
+
+def test_openai_missing_key_fails_closed(monkeypatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    spec, summary, render_plan = _compiler_inputs()
+    with pytest.raises(ModelCompileError):
+        OpenAIProvider(RendererModelConfig(provider="openai", env_file=None)).generate_view_tree(
+            artifact_spec=spec,
+            design_system_summary=summary,
+            render_plan=render_plan,
+            quality="studio",
         )

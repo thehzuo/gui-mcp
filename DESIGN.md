@@ -4,7 +4,7 @@ This repo now implements the v0.3 compiler architecture:
 
 ```txt
 ArtifactSpec
--> local Ollama studio compiler
+-> studio model compiler
 -> RenderPlan / validated ViewTree
 -> DesignSystemPack resolver
 -> deterministic HTML compiler
@@ -14,7 +14,7 @@ ArtifactSpec
 Core boundaries:
 
 - The remote model emits compact semantic `ArtifactSpec` JSON.
-- The local model may choose composition by producing a validated `ViewTree`.
+- The configured studio model may choose composition by producing a validated `ViewTree`.
 - The design system controls tokens, themes, component contracts, layouts, and recipes.
 - The renderer controls HTML, CSS variables, escaping, CSP, and deterministic runtime behavior.
 
@@ -26,7 +26,7 @@ Implemented scope:
 - strict ViewTree node allowlist and bind-path validation
 - bundled `gui2.default` design-system pack
 - studio-only render mode
-- stub test provider and Ollama local model provider
+- stub test provider, OpenAI remote provider, and Ollama local provider
 - fail-closed studio compilation with one validation repair retry
 - in-memory and filesystem artifact stores
 - compact default MCP responses with `ui://gui2/artifacts/{artifact_id}`

@@ -11,13 +11,17 @@ from web_gui_mcp.schema.design_system import (
     ResolvedDesignSystem,
 )
 from web_gui_mcp.schema.lint import LintResult
-from web_gui_mcp.schema.model import DEFAULT_STUDIO_MODEL, RendererModelConfig
+from web_gui_mcp.schema.model import (
+    DEFAULT_OLLAMA_STUDIO_MODEL,
+    DEFAULT_OPENAI_STUDIO_MODEL,
+    RendererModelConfig,
+)
 from web_gui_mcp.schema.render_plan import RenderPlan
 from web_gui_mcp.schema.view_tree import ViewTree
 
 DeliveryMode = Literal["mcp_app_resource", "artifact_id_only", "static_html"]
 RenderQuality = Literal["studio"]
-ModelProviderName = Literal["auto", "stub", "ollama"]
+ModelProviderName = Literal["auto", "stub", "ollama", "openai"]
 ExportFormat = Literal["html", "json", "markdown", "prompt"]
 
 
@@ -186,19 +190,19 @@ class LocalModelStatusOutput(ToolBaseModel):
 
 class StudioModelRecommendation(ToolBaseModel):
     model: str
-    role: Literal["default_local", "top_end", "max_quality"]
+    role: Literal["default_remote", "default_local", "top_end", "max_quality"]
     pull_command: str
     minimum_memory_gb: int
     notes: str
 
 
 class RecommendStudioModelOutput(ToolBaseModel):
-    default_model: str = DEFAULT_STUDIO_MODEL
+    default_model: str = DEFAULT_OPENAI_STUDIO_MODEL
     recommendations: list[StudioModelRecommendation]
 
 
 class DownloadStudioModelInput(ToolBaseModel):
-    model: str = Field(default=DEFAULT_STUDIO_MODEL, max_length=120)
+    model: str = Field(default=DEFAULT_OLLAMA_STUDIO_MODEL, max_length=120)
     renderer_model: RendererModelConfig | None = None
 
 
@@ -211,7 +215,7 @@ class DownloadStudioModelOutput(ToolBaseModel):
 
 
 class CancelModelDownloadInput(ToolBaseModel):
-    model: str = Field(default=DEFAULT_STUDIO_MODEL, max_length=120)
+    model: str = Field(default=DEFAULT_OLLAMA_STUDIO_MODEL, max_length=120)
 
 
 class CancelModelDownloadOutput(ToolBaseModel):

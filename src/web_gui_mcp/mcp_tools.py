@@ -18,7 +18,11 @@ from web_gui_mcp.render.markdown_export import export_markdown
 from web_gui_mcp.render.prompt_export import export_prompt
 from web_gui_mcp.schema.artifact import ArtifactSpec
 from web_gui_mcp.schema.design_system import DesignSystemSelection
-from web_gui_mcp.schema.model import RendererModelConfig
+from web_gui_mcp.schema.model import (
+    DEFAULT_OLLAMA_STUDIO_MODEL,
+    DEFAULT_OPENAI_STUDIO_MODEL,
+    RendererModelConfig,
+)
 from web_gui_mcp.schema.tool_io import (
     ArtifactListItem,
     CancelModelDownloadInput,
@@ -195,7 +199,8 @@ def get_artifact_schema_handler(input_data: GetArtifactSchemaInput) -> GetArtifa
         example_minimal=example,
         guidance=[
             "Send compact semantic ArtifactSpec JSON, not HTML.",
-            "Studio compilation requires a local Ollama model that returns validated ViewTree JSON.",
+            "Studio compilation uses the configured model provider to return validated ViewTree JSON.",
+            "The default provider is OpenAI gpt-5.5 with medium reasoning; Ollama remains available for local runs.",
             "The renderer owns HTML, CSS, escaping, and runtime behavior.",
         ],
     )
@@ -269,11 +274,18 @@ def recommend_studio_model_handler() -> RecommendStudioModelOutput:
     return RecommendStudioModelOutput(
         recommendations=[
             StudioModelRecommendation(
-                model="qwen2.5-coder:14b",
+                model=DEFAULT_OPENAI_STUDIO_MODEL,
+                role="default_remote",
+                pull_command="OpenAI API model: no local pull required",
+                minimum_memory_gb=0,
+                notes="Default remote studio compiler for this machine; uses gpt-5.5 with medium reasoning effort.",
+            ),
+            StudioModelRecommendation(
+                model=DEFAULT_OLLAMA_STUDIO_MODEL,
                 role="default_local",
                 pull_command="ollama pull qwen2.5-coder:14b",
                 minimum_memory_gb=16,
-                notes="Practical default for this 16GB M2 Pro. Good enough for real integration tests.",
+                notes="Practical local fallback for this 16GB M2 Pro, but slower than the OpenAI provider here.",
             ),
             StudioModelRecommendation(
                 model="qwen3.6:27b",
@@ -294,7 +306,7 @@ def recommend_studio_model_handler() -> RecommendStudioModelOutput:
 
 
 def download_studio_model_handler(input_data: DownloadStudioModelInput) -> DownloadStudioModelOutput:
-    config = input_data.renderer_model or RendererModelConfig()
+    config = input_data.renderer_model or RendererModelConfig(provider="ollama", model=DEFAULT_OLLAMA_STUDIO_MODEL)
     config = config.model_copy(update={"model": input_data.model})
     try:
         result = pull_ollama_model(config, input_data.model)
@@ -571,5 +583,9 @@ def _require_artifact(store: MemoryArtifactStore, artifact_id: str) -> StoredArt
 def _model_config(model: str, renderer_model: RendererModelConfig | None) -> RendererModelConfig:
     config = renderer_model or RendererModelConfig()
     if model != "auto":
+        if model == "ollama" and config.model == DEFAULT_OPENAI_STUDIO_MODEL:
+            return config.model_copy(update={"provider": model, "model": DEFAULT_OLLAMA_STUDIO_MODEL})
+        if model == "openai" and config.model == DEFAULT_OLLAMA_STUDIO_MODEL:
+            return config.model_copy(update={"provider": model, "model": DEFAULT_OPENAI_STUDIO_MODEL})
         return config.model_copy(update={"provider": model})
     return config

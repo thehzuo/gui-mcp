@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from web_gui_mcp.render.bind import resolve_bind
@@ -69,11 +70,12 @@ def _render_node(node: ViewNode, spec: ArtifactSpec) -> str:
     if node.type == "page":
         return f'<main class="gui2-shell" data-layout="{attr(node.props.get("layout", "doc_with_sticky_nav"))}">{children}</main>'
     if node.type == "hero":
-        return _render_hero(bound or spec.model_dump(mode="python"))
+        return _render_hero(spec.model_dump(mode="python"))
     if node.type == "section":
         title = _section_title(bound, node.props)
         heading = f"<h2>{h(title)}</h2>" if title else ""
-        return f'<section class="gui2-section" id="{attr(node.id or "")}">{heading}{children}</section>'
+        section_id = node.id or _section_dom_id(bound, node.bind)
+        return f'<section class="gui2-section" id="{attr(section_id)}">{heading}{children}</section>'
     if node.type in {"grid", "stack", "split", "cluster"}:
         return f'<div class="gui2-{attr(node.type)}" data-variant="{attr(node.props.get("variant", ""))}">{children}</div>'
     if node.type in {"panel", "card", "evidence_card", "decision_card", "assumption_ledger"}:
@@ -103,9 +105,9 @@ def _render_node(node: ViewNode, spec: ArtifactSpec) -> str:
     if node.type == "accordion":
         return f'<details class="gui2-panel"><summary>{h(node.props.get("label", "Details"))}</summary>{children}</details>'
     if node.type == "side_nav":
-        return f'<nav class="gui2-panel" aria-label="Sections">{children}</nav>'
+        return f'<nav class="gui2-panel gui2-side-nav" aria-label="Sections">{children or _render_side_nav(spec)}</nav>'
     if node.type == "sticky_panel":
-        return f'<aside class="gui2-panel">{children}</aside>'
+        return f'<aside class="gui2-sticky-panel">{children}</aside>'
     if node.type == "inspector":
         return f'<aside class="gui2-panel"><div class="gui2-label">Inspector</div>{children}</aside>'
     if node.type == "action_bar":
@@ -136,6 +138,26 @@ def _section_title(bound: Any, props: dict[str, Any]) -> str | None:
     if isinstance(bound, dict):
         return bound.get("title") or str(bound.get("kind", "")).replace("_", " ").title()
     return None
+
+
+def _section_dom_id(bound: Any, bind: str | None) -> str:
+    index = ""
+    if bind and bind.startswith("/sections/"):
+        index = bind.rsplit("/", 1)[-1]
+    label = "section"
+    if isinstance(bound, dict):
+        label = str(bound.get("title") or bound.get("kind") or "section")
+    slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "section"
+    return f"section-{int(index) + 1}-{slug}" if index.isdigit() else slug
+
+
+def _render_side_nav(spec: ArtifactSpec) -> str:
+    links = []
+    for index, section in enumerate(spec.sections):
+        label = section.title or section.kind.replace("_", " ").title()
+        section_id = _section_dom_id(section.model_dump(mode="python"), f"/sections/{index}")
+        links.append(f'<a href="#{attr(section_id)}">{h(label)}</a>')
+    return "".join(links)
 
 
 def _render_generic_card(node: ViewNode, bound: Any, children: str) -> str:

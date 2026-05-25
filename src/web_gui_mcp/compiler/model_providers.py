@@ -10,7 +10,11 @@ from pydantic import ValidationError
 
 from web_gui_mcp.schema.artifact import ArtifactSpec
 from web_gui_mcp.schema.design_system import DesignSystemSummary
-from web_gui_mcp.schema.model import DEFAULT_STUDIO_MODEL, RendererModelConfig
+from web_gui_mcp.schema.model import (
+    DEFAULT_OLLAMA_STUDIO_MODEL,
+    DEFAULT_OPENAI_STUDIO_MODEL,
+    RendererModelConfig,
+)
 from web_gui_mcp.schema.render_plan import RenderPlan
 from web_gui_mcp.schema.view_tree import ViewNode, ViewTree
 
@@ -152,19 +156,109 @@ class OllamaProvider:
         return raw
 
 
+class OpenAIProvider:
+    def __init__(self, config: RendererModelConfig) -> None:
+        self.config = config
+
+    def generate_view_tree(
+        self,
+        *,
+        artifact_spec: ArtifactSpec,
+        design_system_summary: DesignSystemSummary,
+        render_plan: RenderPlan,
+        quality: str,
+    ) -> ViewTree:
+        prompt = _view_tree_prompt(
+            artifact_spec=artifact_spec,
+            design_system_summary=design_system_summary,
+            render_plan=render_plan,
+            quality=quality,
+        )
+        validation_error = ""
+        raw = ""
+        for attempt in range(self.config.retry_on_validation_error + 1):
+            raw = self._generate(prompt)
+            try:
+                return ViewTree.model_validate(json.loads(_extract_json(raw)))
+            except (ValueError, json.JSONDecodeError, ValidationError) as exc:
+                validation_error = _compact_error(exc)
+                if attempt >= self.config.retry_on_validation_error:
+                    break
+                prompt = _repair_prompt(
+                    artifact_spec=artifact_spec,
+                    design_system_summary=design_system_summary,
+                    render_plan=render_plan,
+                    quality=quality,
+                    validation_error=validation_error,
+                    previous_output=raw,
+                )
+        raise ModelCompileError(
+            "OpenAI compiler did not return valid ViewTree JSON after repair retry: "
+            f"{validation_error}"
+        )
+
+    def _generate(self, prompt: str) -> str:
+        api_key = _openai_api_key(self.config)
+        payload = json.dumps(
+            {
+                "model": self.config.model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "You compile semantic artifact specs into compact ViewTree JSON.",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                "response_format": {"type": "json_object"},
+                "reasoning_effort": self.config.reasoning_effort,
+                "max_completion_tokens": self.config.max_tokens,
+            }
+        ).encode("utf-8")
+        req = request.Request(
+            f"{self.config.openai_base_url}/chat/completions",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with request.urlopen(req, timeout=self.config.request_timeout_seconds) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except error.HTTPError as exc:
+            message = _openai_error_message(exc)
+            raise ModelCompileError(f"OpenAI compiler request failed: {message}") from None
+        except (OSError, error.URLError, TimeoutError, json.JSONDecodeError):
+            raise ModelCompileError("OpenAI compiler endpoint is unreachable or returned invalid JSON.") from None
+        try:
+            raw = body["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            raise ModelCompileError("OpenAI response did not include message content.") from None
+        if not isinstance(raw, str):
+            raise ModelCompileError("OpenAI response message content was not a string.")
+        return raw
+
+
 def provider_from_config(config: RendererModelConfig) -> RendererModelProvider:
     provider = config.provider
     if provider == "auto":
-        provider = os.getenv("WEB_GUI_RENDERER_PROVIDER", "ollama")  # type: ignore[assignment]
+        provider = os.getenv("WEB_GUI_RENDERER_PROVIDER", "openai")  # type: ignore[assignment]
     if provider == "stub":
         return StubProvider()
     if provider == "ollama":
+        if config.model == DEFAULT_OPENAI_STUDIO_MODEL:
+            config = config.model_copy(update={"model": DEFAULT_OLLAMA_STUDIO_MODEL})
         return OllamaProvider(config)
+    if provider == "openai":
+        if config.model == DEFAULT_OLLAMA_STUDIO_MODEL:
+            config = config.model_copy(update={"model": DEFAULT_OPENAI_STUDIO_MODEL})
+        return OpenAIProvider(config)
     raise ModelCompileError(f"Unsupported renderer model provider: {provider}")
 
 
 def get_ollama_model_status(config: RendererModelConfig | None = None) -> OllamaModelStatus:
-    config = config or RendererModelConfig()
+    config = config or RendererModelConfig(provider="ollama", model=DEFAULT_OLLAMA_STUDIO_MODEL)
     models: list[str] = []
     tags_url = f"{config.endpoint}/api/tags"
     try:
@@ -203,7 +297,9 @@ def get_ollama_model_status(config: RendererModelConfig | None = None) -> Ollama
 
 
 def pull_ollama_model(config: RendererModelConfig | None = None, model: str | None = None) -> dict[str, object]:
-    config = (config or RendererModelConfig()).model_copy(update={"model": model or DEFAULT_STUDIO_MODEL})
+    config = (config or RendererModelConfig(provider="ollama", model=DEFAULT_OLLAMA_STUDIO_MODEL)).model_copy(
+        update={"model": model or DEFAULT_OLLAMA_STUDIO_MODEL}
+    )
     payload = json.dumps({"model": config.model, "stream": False}).encode("utf-8")
     req = request.Request(
         f"{config.endpoint}/api/pull",
@@ -253,7 +349,12 @@ def _view_tree_prompt(
             "Use bind paths for content. Do not copy section titles, item labels, body text, table rows, code, sources, or action payloads into props.",
             "Allowed bind paths include /, /sections/0, /sections/1, /actions/0, and /sources/0.",
             "Props must be compact layout hints only, such as layout, variant, title for synthetic groups, or compiled_by in tests.",
+            "For a polished first screen, prefer a hero bound to /, then a grid or split body containing section nodes, then an action_bar when actions exist.",
+            "For implementation plans, a strong composition is hero + summary strip + timeline + checklist, with sections grouped in a body grid or split.",
             "A good section pattern is {\"type\":\"section\",\"bind\":\"/sections/0\",\"children\":[{\"type\":\"summary_strip\",\"bind\":\"/sections/0\"}]}",
+            "Render each source section once. Do not repeat the same /sections/N bind in multiple body containers unless using tabs for mutually exclusive views.",
+            "Use side_nav only when it helps navigation; leave its children empty so the renderer can generate section links.",
+            "Use accordion only for genuinely secondary or optional content, not as a duplicate copy of the main sections.",
             "Never include props named html, inner_html, outer_html, style, css, script, srcdoc, javascript, or event handlers.",
             "Root must be a page node. Include a hero node and meaningful nested structure for the artifact audience and density.",
             f"quality: {quality}",
@@ -307,3 +408,33 @@ def _extract_json(raw: str) -> str:
 
 def _compact_error(exc: Exception) -> str:
     return str(exc).replace("\n", " ")[:1000]
+
+
+def _openai_api_key(config: RendererModelConfig) -> str:
+    env_value = os.getenv(config.api_key_env)
+    if env_value:
+        return env_value
+    if config.env_file:
+        try:
+            with open(config.env_file, encoding="utf-8") as env_file:
+                for line in env_file:
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith("#") or "=" not in stripped:
+                        continue
+                    key, value = stripped.split("=", 1)
+                    if key == config.api_key_env:
+                        cleaned = value.strip().strip("\"'")
+                        if cleaned:
+                            return cleaned
+        except OSError:
+            pass
+    raise ModelCompileError(f"Missing {config.api_key_env} for OpenAI compiler.")
+
+
+def _openai_error_message(exc: error.HTTPError) -> str:
+    try:
+        body = json.loads(exc.read().decode("utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return f"HTTP {exc.code}"
+    message = body.get("error", {}).get("message") if isinstance(body, dict) else None
+    return f"HTTP {exc.code}: {message or 'unknown error'}"

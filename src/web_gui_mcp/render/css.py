@@ -85,6 +85,24 @@ button, input, textarea, select { font: inherit; }
   box-shadow: var(--gui2-shadow-panel);
 }
 .gui2-card { border-left: 4px solid var(--gui2-color-border-subtle); }
+.gui2-sticky-panel {
+  position: sticky;
+  top: var(--gui2-space-md);
+  align-self: start;
+  min-width: 0;
+}
+.gui2-side-nav { gap: 0; padding: var(--gui2-space-sm); }
+.gui2-side-nav a {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--gui2-radius-sm);
+  color: var(--gui2-color-text-secondary);
+}
+.gui2-side-nav a:hover {
+  background: var(--gui2-color-surface-raised);
+  color: var(--gui2-color-text-primary);
+  text-decoration: none;
+}
 .gui2-tone-good { border-left-color: var(--gui2-color-accent-good); }
 .gui2-tone-warning { border-left-color: var(--gui2-color-accent-warning); }
 .gui2-tone-danger { border-left-color: var(--gui2-color-accent-danger); }

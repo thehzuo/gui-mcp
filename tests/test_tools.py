@@ -166,8 +166,9 @@ def test_local_model_tools(monkeypatch) -> None:
     assert status.model == "qwen2.5-coder:14b"
 
     recommended = recommend_studio_model_handler()
-    assert recommended.default_model == "qwen2.5-coder:14b"
-    assert recommended.recommendations[0].pull_command == "ollama pull qwen2.5-coder:14b"
+    assert recommended.default_model == "gpt-5.5"
+    assert recommended.recommendations[0].model == "gpt-5.5"
+    assert recommended.recommendations[1].pull_command == "ollama pull qwen2.5-coder:14b"
 
     cancelled = cancel_model_download_handler(CancelModelDownloadInput())
     assert cancelled.status == "not_supported"

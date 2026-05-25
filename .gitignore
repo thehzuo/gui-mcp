@@ -1,4 +1,6 @@
 .venv/
+.env.local
+.web-gui/
 .pytest_cache/
 .ruff_cache/
 .DS_Store

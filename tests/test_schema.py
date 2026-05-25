@@ -42,11 +42,16 @@ def test_bind_path_validation() -> None:
 def test_design_system_selection_and_model_config_validate() -> None:
     selection = DesignSystemSelection(theme="dense_engineering", mode="dark", density="compact")
     assert selection.pack_id == "gui2.default"
-    assert RendererModelConfig().provider == "ollama"
-    assert RendererModelConfig().model == "qwen2.5-coder:14b"
+    assert RendererModelConfig().provider == "auto"
+    assert RendererModelConfig().model == "gpt-5.5"
+    assert RendererModelConfig().reasoning_effort == "medium"
+    assert RendererModelConfig().max_tokens == 4_000
     RendererModelConfig(provider="ollama", endpoint="http://127.0.0.1:11434")
+    RendererModelConfig(provider="openai", openai_base_url="https://api.openai.com/v1")
     with pytest.raises(ValidationError):
         RendererModelConfig(provider="ollama", endpoint="https://api.example.com")
+    with pytest.raises(ValidationError):
+        RendererModelConfig(provider="openai", openai_base_url="https://api.example.com/v1")
     with pytest.raises(ValidationError):
         RendererModelConfig(provider="disabled")
 

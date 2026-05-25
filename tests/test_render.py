@@ -100,3 +100,78 @@ def test_runtime_is_deterministic_and_not_model_provided() -> None:
     assert "document.addEventListener" in html
     assert "eval(" not in html
     assert "new Function" not in html
+
+
+def test_hero_renders_artifact_identity_even_with_weak_model_bind() -> None:
+    spec = ArtifactSpec.model_validate(
+        {
+            "v": "0.3",
+            "artifact": "implementation_plan",
+            "title": "Actual Artifact Title",
+            "subtitle": "Actual artifact subtitle",
+            "sections": [{"kind": "summary", "items": [{"label": "A", "value": "B"}]}],
+        }
+    )
+    store = DesignSystemStore()
+    selection = DesignSystemSelection()
+    pack = store.get()
+    weak_model_tree = ViewTree(root=ViewNode(type="page", children=[ViewNode(type="hero", bind="/sections/0")]))
+
+    html = render_artifact_to_html(spec, weak_model_tree, resolve_design_system(pack, selection)).html
+
+    assert "<h1>Actual Artifact Title</h1>" in html
+    assert "Actual artifact subtitle" in html
+    assert "<h1>Summary</h1>" not in html
+
+
+def test_renderer_generates_section_ids_and_side_nav_links() -> None:
+    spec = ArtifactSpec.model_validate(
+        {
+            "v": "0.3",
+            "artifact": "implementation_plan",
+            "title": "Navigable Plan",
+            "sections": [
+                {"kind": "summary", "title": "Status", "items": [{"label": "A", "value": "B"}]},
+                {"kind": "checklist", "title": "Acceptance", "items": [{"text": "Done"}]},
+            ],
+        }
+    )
+    store = DesignSystemStore()
+    selection = DesignSystemSelection()
+    pack = store.get()
+    view_tree = ViewTree(
+        root=ViewNode(
+            type="page",
+            children=[
+                ViewNode(type="hero", bind="/"),
+                ViewNode(
+                    type="split",
+                    children=[
+                        ViewNode(type="side_nav"),
+                        ViewNode(
+                            type="stack",
+                            children=[
+                                ViewNode(
+                                    type="section",
+                                    bind="/sections/0",
+                                    children=[ViewNode(type="summary_strip", bind="/sections/0")],
+                                ),
+                                ViewNode(
+                                    type="section",
+                                    bind="/sections/1",
+                                    children=[ViewNode(type="checklist", bind="/sections/1")],
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+            ],
+        )
+    )
+
+    html = render_artifact_to_html(spec, view_tree, resolve_design_system(pack, selection)).html
+
+    assert 'href="#section-1-status"' in html
+    assert 'id="section-1-status"' in html
+    assert 'href="#section-2-acceptance"' in html
+    assert 'id="section-2-acceptance"' in html
