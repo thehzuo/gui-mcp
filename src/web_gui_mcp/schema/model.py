@@ -13,10 +13,10 @@ class RendererModelConfig(BaseModel):
     provider: Literal["auto", "stub", "ollama"] = "ollama"
     endpoint: str = Field(default="http://127.0.0.1:11434", max_length=300)
     model: str = Field(default=DEFAULT_STUDIO_MODEL, max_length=120)
-    max_tokens: int = Field(default=6000, ge=256, le=16_000)
+    max_tokens: int = Field(default=900, ge=256, le=16_000)
     temperature: float = Field(default=0.15, ge=0, le=2)
-    context_window: int = Field(default=32_768, ge=2_048, le=262_144)
-    request_timeout_seconds: int = Field(default=120, ge=1, le=600)
+    context_window: int = Field(default=8_192, ge=2_048, le=262_144)
+    request_timeout_seconds: int = Field(default=240, ge=1, le=600)
     retry_on_validation_error: int = Field(default=1, ge=0, le=2)
 
     @field_validator("endpoint")
