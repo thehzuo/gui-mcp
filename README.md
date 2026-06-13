@@ -8,14 +8,16 @@ The v0.3 pipeline is:
 ```txt
 ArtifactSpec
 -> studio model compiler
--> RenderPlan / validated ViewTree
+-> CompilerOutput { strategy, view_tree }
+-> validated ViewTree + derived legacy RenderPlan metadata
 -> DesignSystemPack resolver
 -> deterministic HTML compiler
 -> static HTML or ui:// resource
 ```
 
-The remote model sends compact semantic specs by default. The server owns layout
-compilation, design-system tokens, escaping, CSP, and deterministic runtime code.
+The remote model sends compact semantic specs by default. The studio compiler chooses
+composition, while the server owns validation, design-system tokens, escaping, CSP,
+and deterministic runtime code.
 
 ## Setup
 
@@ -24,6 +26,7 @@ uv sync
 uv run pytest
 uv run ruff check .
 uv run python scripts/render_example.py examples/v0_3/implementation_plan.json /tmp/web-gui-plan.html
+uv run python scripts/render_artifact_library_pages.py
 ```
 
 Without `uv`:
@@ -35,6 +38,7 @@ pip install -e ".[dev]"
 pytest
 ruff check .
 python scripts/render_example.py examples/v0_3/implementation_plan.json /tmp/web-gui-plan.html
+python scripts/render_artifact_library_pages.py
 ```
 
 ## Run The MCP Server
@@ -109,17 +113,19 @@ when the caller explicitly needs full HTML in the tool response.
 
 ## Studio Compiler
 
-v0.3 is studio-only. The server builds a deterministic `RenderPlan`, asks the
-configured model provider to produce ViewTree JSON, validates and lints that
-ViewTree, then renders deterministic HTML. There is no deterministic fallback in
-normal rendering: if the model provider is unavailable or validation fails after
-one repair retry, the render fails closed.
+v0.3 is studio-only. The configured model provider receives the compact
+`ArtifactSpec` plus a design-system summary and produces `CompilerOutput`:
+compact `strategy` metadata plus the authoritative `view_tree`. The server
+validates and lints the ViewTree, derives deprecated `RenderPlan` metadata only
+for compatibility, then renders deterministic HTML. There is no deterministic
+fallback in normal rendering: if the model provider is unavailable or validation
+fails after one repair retry, the render fails closed.
 
 Model providers:
 
-- `stub`: test provider that returns a known valid ViewTree.
+- `stub`: test provider that returns known valid CompilerOutput.
 - `openai`: default provider; uses `gpt-5.5` with medium reasoning via the OpenAI API.
-- `ollama`: optional local provider; posts to `/api/generate` and validates ViewTree JSON.
+- `ollama`: optional local provider; posts to `/api/generate` and validates CompilerOutput JSON.
 - `auto`: resolves to OpenAI unless `WEB_GUI_RENDERER_PROVIDER` overrides it.
 
 OpenAI configuration:
@@ -146,8 +152,9 @@ The bundled `gui2.default` pack includes:
 - light/dark modes
 - compact/normal/comfortable/presentation density layers
 - `neutral_pro`, `dense_engineering`, `executive_brief`, and `editorial_research` themes
+- `editorial_gallery` for reference-library pages with numbered sections and demo cards
 - component contracts for the built-in ViewTree nodes
-- recipes for plans, reviews, research, dashboards, and editors
+- recipes for plans, reviews, design-variant grids, research, dashboards, and editors
 
 Figma import and Code Connect ingestion are intentionally out of scope for this pass.
 The design-system schemas keep provenance fields so those importers can be added later.
@@ -182,6 +189,8 @@ enabled = true
 - ViewTree nodes are allowlisted and validated with Pydantic.
 - Props named like raw HTML, CSS, scripts, `srcdoc`, or event handlers are rejected.
 - Bind paths must resolve against the validated `ArtifactSpec`.
+- Semantic data nodes such as `timeline`, `checklist`, and `summary_strip` must
+  bind to compatible non-empty artifact data.
 - JSON state embedded in `<script type="application/json">` escapes `<`, `>`, `&`,
   U+2028, and U+2029.
 - The renderer never executes model-generated JavaScript.

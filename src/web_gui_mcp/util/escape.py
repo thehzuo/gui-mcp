@@ -54,6 +54,6 @@ def safe_href(url: str | None) -> str | None:
     parsed = urlparse(url)
     if parsed.scheme in {"http", "https", "mailto"}:
         return url
-    if not parsed.scheme and url.startswith("#"):
+    if not parsed.scheme and not parsed.netloc and not url.startswith("//"):
         return url
     return None

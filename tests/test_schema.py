@@ -5,11 +5,13 @@ import json
 import pytest
 from pydantic import ValidationError
 
+from web_gui_mcp.design_system.default import default_pack
 from web_gui_mcp.schema.artifact import ArtifactSpec
+from web_gui_mcp.schema.compiler import CompilerOutput, CompilerStrategy
 from web_gui_mcp.schema.design_system import DesignSystemSelection
 from web_gui_mcp.schema.model import RendererModelConfig
 from web_gui_mcp.schema.tool_io import RenderArtifactInput
-from web_gui_mcp.schema.view_tree import ViewNode, ViewTree
+from web_gui_mcp.schema.view_tree import ALLOWED_NODE_TYPES, ViewNode, ViewTree
 
 from .conftest import example_paths
 
@@ -26,6 +28,26 @@ def test_unknown_view_node_is_rejected() -> None:
         ViewTree.model_validate({"root": {"type": "page", "children": [{"type": "raw_html"}]}})
 
 
+def test_compiler_output_requires_strategy_and_view_tree() -> None:
+    output = CompilerOutput.model_validate(
+        {
+            "strategy": {"layout_intent": "summary-first", "primary_regions": ["hero", "summary"]},
+            "view_tree": {
+                "root": {
+                    "type": "page",
+                    "children": [{"type": "hero", "bind": "/"}],
+                }
+            },
+        }
+    )
+    assert output.strategy.primary_regions == ["hero", "summary"]
+    assert output.view_tree.root.type == "page"
+    with pytest.raises(ValidationError):
+        CompilerOutput.model_validate({"root": {"type": "page"}})
+    with pytest.raises(ValidationError):
+        CompilerStrategy.model_validate({"layout_intent": "x" * 241})
+
+
 def test_unsafe_props_are_rejected() -> None:
     with pytest.raises(ValidationError):
         ViewNode.model_validate({"type": "card", "props": {"onclick": "alert(1)"}})
@@ -35,6 +57,7 @@ def test_unsafe_props_are_rejected() -> None:
 
 def test_bind_path_validation() -> None:
     ViewNode.model_validate({"type": "summary_strip", "bind": "/sections/0"})
+    ViewNode.model_validate({"type": "gallery_index", "bind": "/sections/0"})
     with pytest.raises(ValidationError):
         ViewNode.model_validate({"type": "summary_strip", "bind": "../secrets"})
 
@@ -54,6 +77,13 @@ def test_design_system_selection_and_model_config_validate() -> None:
         RendererModelConfig(provider="openai", openai_base_url="https://api.example.com/v1")
     with pytest.raises(ValidationError):
         RendererModelConfig(provider="disabled")
+
+
+def test_default_design_system_has_contracts_for_allowed_nodes() -> None:
+    pack = default_pack()
+    contract_nodes = {component.view_node_type for component in pack.components.values()}
+    assert contract_nodes == set(ALLOWED_NODE_TYPES)
+    assert "design_variant_grid.default" in pack.artifact_recipes
 
 
 def test_artifact_spec_rejects_embedded_view_tree() -> None:

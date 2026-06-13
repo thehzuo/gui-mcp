@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from web_gui_mcp.schema.artifact import ArtifactSpec
+from web_gui_mcp.schema.compiler import CompilerStrategy
 from web_gui_mcp.schema.design_system import DesignSystemSelection
 from web_gui_mcp.schema.lint import LintResult
 from web_gui_mcp.schema.render_plan import RenderPlan
@@ -21,6 +22,7 @@ class StoredArtifact(BaseModel):
     updated_at: datetime
     spec: ArtifactSpec
     render_plan: RenderPlan | None = None
+    compiler_strategy: CompilerStrategy | None = None
     view_tree: ViewTree | None = None
     design_system_selection: DesignSystemSelection
     design_system_pack_id: str
@@ -41,6 +43,7 @@ class MemoryArtifactStore:
         *,
         spec: ArtifactSpec,
         render_plan: RenderPlan | None,
+        compiler_strategy: CompilerStrategy | None,
         view_tree: ViewTree | None,
         design_system_selection: DesignSystemSelection,
         design_system_pack_id: str,
@@ -55,6 +58,9 @@ class MemoryArtifactStore:
         resolved_id = artifact_id or artifact_id_for_payload(
             {
                 "spec": spec.model_dump(mode="json", by_alias=True),
+                "compiler_strategy": compiler_strategy.model_dump(mode="json", by_alias=True)
+                if compiler_strategy
+                else None,
                 "view_tree": view_tree.model_dump(mode="json", by_alias=True) if view_tree else None,
                 "design_system": design_system_selection.model_dump(mode="json", by_alias=True),
             }
@@ -66,6 +72,7 @@ class MemoryArtifactStore:
             updated_at=now,
             spec=spec,
             render_plan=render_plan,
+            compiler_strategy=compiler_strategy,
             view_tree=view_tree,
             design_system_selection=design_system_selection,
             design_system_pack_id=design_system_pack_id,

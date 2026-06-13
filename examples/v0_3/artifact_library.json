@@ -1,0 +1,96 @@
+{
+  "v": "0.3",
+  "artifact": "design_variant_grid",
+  "title": "GUI2 Artifact Library",
+  "subtitle": "Self-contained HTML artifacts grouped by the kind of agent work they replace.",
+  "audience": "designer",
+  "density": "compact",
+  "design_system": {
+    "pack_id": "gui2.default",
+    "theme": "editorial_gallery",
+    "mode": "light",
+    "density": "compact"
+  },
+  "sections": [
+    {
+      "kind": "board",
+      "title": "Artifact Library",
+      "columns": [
+        {
+          "id": "exploration",
+          "title": "Exploration & Planning",
+          "description": "Compare options, react to alternatives, and turn a selected direction into an implementation-ready plan.",
+          "cards": [
+            {
+              "id": "code-approaches",
+              "title": "Three code approaches",
+              "body": "Side-by-side implementation paths with trade-offs called out inline.",
+              "href": "01-exploration-code-approaches.html",
+              "meta": "01-exploration-code-approaches.html"
+            },
+            {
+              "id": "visual-directions",
+              "title": "Visual design directions",
+              "body": "Palette and layout directions rendered live so reviewers can react instead of imagine.",
+              "href": "02-exploration-visual-designs.html",
+              "meta": "02-exploration-visual-designs.html",
+              "tone": "warning"
+            }
+          ]
+        },
+        {
+          "id": "design",
+          "title": "Design",
+          "description": "Tokens become swatches and components become contact sheets that can feed back into the next prompt.",
+          "cards": [
+            {
+              "id": "living-system",
+              "title": "Living design system",
+              "body": "Colors, type scale, spacing, and components rendered as a copyable reference.",
+              "href": "05-design-system.html",
+              "meta": "05-design-system.html",
+              "tone": "good"
+            },
+            {
+              "id": "variants",
+              "title": "Component variants",
+              "body": "Every size, state, and intent of one component laid out on a single sheet.",
+              "href": "06-component-variants.html",
+              "meta": "06-component-variants.html"
+            }
+          ]
+        },
+        {
+          "id": "editors",
+          "title": "Custom Editing Interfaces",
+          "description": "Use a throwaway editor when text is too indirect, then export the final state back to the agent.",
+          "cards": [
+            {
+              "id": "triage",
+              "title": "Ticket triage board",
+              "body": "Drag issues across Now, Next, Later, and Cut, then copy the final ordering.",
+              "href": "18-editor-triage-board.html",
+              "meta": "18-editor-triage-board.html",
+              "tone": "warning"
+            },
+            {
+              "id": "prompt-tuner",
+              "title": "Prompt tuner",
+              "body": "Editable template, highlighted variables, and live sample renderings.",
+              "href": "20-editor-prompt-tuner.html",
+              "meta": "20-editor-prompt-tuner.html",
+              "tone": "good"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "kind": "copy_as_json",
+      "label": "Copy Library JSON",
+      "data_path": "/"
+    }
+  ]
+}

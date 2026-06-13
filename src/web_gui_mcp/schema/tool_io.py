@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from web_gui_mcp.schema.artifact import ArtifactSpec
+from web_gui_mcp.schema.compiler import CompilerStrategy
 from web_gui_mcp.schema.design_system import (
     DesignSystemSelection,
     DesignSystemSummary,
@@ -47,6 +48,7 @@ class RenderArtifactOutput(ToolBaseModel):
     html: str | None = None
     byte_size: int
     render_plan: RenderPlan | None = None
+    compiler_strategy: CompilerStrategy | None = None
     design_system: DesignSystemSelection
     lint: LintResult
     warnings: list[str] = Field(default_factory=list)
@@ -69,6 +71,7 @@ class GetArtifactOutput(ToolBaseModel):
     title: str
     spec: ArtifactSpec
     render_plan: RenderPlan | None
+    compiler_strategy: CompilerStrategy | None = None
     view_tree: ViewTree | None
     design_system: DesignSystemSelection
     resource_uri: str
@@ -146,6 +149,7 @@ class CompileViewTreeInput(ToolBaseModel):
 class CompileViewTreeOutput(ToolBaseModel):
     view_tree: ViewTree
     render_plan: RenderPlan
+    compiler_strategy: CompilerStrategy
     design_system: DesignSystemSelection
     warnings: list[str] = Field(default_factory=list)
 

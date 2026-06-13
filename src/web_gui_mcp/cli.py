@@ -36,11 +36,16 @@ def render_example_main(argv: list[str] | None = None) -> int:
         model_name = DEFAULT_OLLAMA_STUDIO_MODEL
     if model_name is None and args.model in {"auto", "openai"}:
         model_name = DEFAULT_OPENAI_STUDIO_MODEL
+    renderer_model = (
+        RendererModelConfig(provider=args.model, model=model_name)
+        if model_name is not None
+        else RendererModelConfig(provider=args.model)
+    )
     compiled = compile_artifact(
         spec=spec,
         pack=pack,
         selection=selection,
-        model_config=RendererModelConfig(provider=args.model, model=model_name),
+        model_config=renderer_model,
     )
     rendered = render_artifact_to_html(
         spec,

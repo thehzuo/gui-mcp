@@ -70,10 +70,10 @@ def _render_node(node: ViewNode, spec: ArtifactSpec) -> str:
     if node.type == "page":
         return f'<main class="gui2-shell" data-layout="{attr(node.props.get("layout", "doc_with_sticky_nav"))}">{children}</main>'
     if node.type == "hero":
-        return _render_hero(spec.model_dump(mode="python"))
+        return _render_hero(spec.model_dump(mode="python"), node.props)
     if node.type == "section":
         title = _section_title(bound, node.props)
-        heading = f"<h2>{h(title)}</h2>" if title else ""
+        heading = "" if _section_heading_is_suppressed(node, bound) else f"<h2>{h(title)}</h2>" if title else ""
         section_id = node.id or _section_dom_id(bound, node.bind)
         return f'<section class="gui2-section" id="{attr(section_id)}">{heading}{children}</section>'
     if node.type in {"grid", "stack", "split", "cluster"}:
@@ -106,6 +106,8 @@ def _render_node(node: ViewNode, spec: ArtifactSpec) -> str:
         return f'<details class="gui2-panel"><summary>{h(node.props.get("label", "Details"))}</summary>{children}</details>'
     if node.type == "side_nav":
         return f'<nav class="gui2-panel gui2-side-nav" aria-label="Sections">{children or _render_side_nav(spec)}</nav>'
+    if node.type == "section_nav_chips":
+        return _render_section_nav_chips(bound, spec)
     if node.type == "sticky_panel":
         return f'<aside class="gui2-sticky-panel">{children}</aside>'
     if node.type == "inspector":
@@ -116,20 +118,128 @@ def _render_node(node: ViewNode, spec: ArtifactSpec) -> str:
         return _render_action(node, bound)
     if node.type in {"file_tree", "schema_view", "api_contract", "log_excerpt"}:
         return _render_preformatted(bound, node.props)
+    if node.type == "gallery_index":
+        return _render_gallery_index(bound)
     raise TypeError(f"Unsupported ViewTree node type: {node.type}")
 
 
-def _render_hero(data: dict[str, Any]) -> str:
+def _render_hero(data: dict[str, Any], props: dict[str, Any] | None = None) -> str:
+    props = props or {}
     subtitle = f'<p>{h(data.get("subtitle"))}</p>' if data.get("subtitle") else ""
-    return (
-        '<header class="gui2-hero">'
+    figure = _render_hero_figure() if props.get("figure") == "md_html" or props.get("variant") == "editorial_index" else ""
+    body = (
+        '<div class="gui2-hero-copy">'
         '<div class="gui2-kicker">'
         f'<span class="gui2-badge">{h(str(data.get("artifact", "artifact")).replace("_", " "))}</span>'
         f'<span>{h(data.get("audience", ""))}</span>'
         f'<span>{h(data.get("density", ""))}</span>'
         "</div>"
-        f"<h1>{h(data.get('title', 'Untitled'))}</h1>{subtitle}</header>"
+        f"<h1>{h(data.get('title', 'Untitled'))}</h1>{subtitle}</div>"
     )
+    if figure:
+        return f'<header class="gui2-hero gui2-hero-editorial">{body}{figure}</header>'
+    return (
+        '<header class="gui2-hero">'
+        f"{body}</header>"
+    )
+
+
+def _render_hero_figure() -> str:
+    lines = "".join(
+        f'<span class="gui2-fig-line gui2-fig-w{width}"></span>'
+        for width in [90, 72, 82, 58, 88, 68, 78, 50, 70]
+    )
+    bars = "".join(f'<span class="gui2-fig-bar gui2-fig-bar-{index}"></span>' for index in range(1, 5))
+    return (
+        '<div class="gui2-hero-figure" aria-hidden="true">'
+        '<div class="gui2-fig-pane gui2-fig-md"><span class="gui2-fig-tag">.md</span>'
+        f"{lines}</div>"
+        '<div class="gui2-fig-pane gui2-fig-html"><span class="gui2-fig-tag">.html</span>'
+        '<span class="gui2-fig-line gui2-fig-w60"></span><span class="gui2-fig-block"></span>'
+        f'<span class="gui2-fig-bars">{bars}</span>'
+        '<span class="gui2-fig-line gui2-fig-w75"></span><span class="gui2-fig-line gui2-fig-w50"></span>'
+        "</div></div>"
+    )
+
+
+def _render_section_nav_chips(bound: Any, spec: ArtifactSpec) -> str:
+    if isinstance(bound, dict) and bound.get("kind") == "board":
+        items = [
+            (
+                f"#gallery-{_slug(column.get('id') or column.get('title') or str(index + 1))}",
+                str(column.get("title") or f"Group {index + 1}"),
+                len(column.get("cards", [])),
+            )
+            for index, column in enumerate(bound.get("columns", []))
+        ]
+    else:
+        items = [
+            (
+                f"#{_section_dom_id(section.model_dump(mode='python'), f'/sections/{index}')}",
+                section.title or section.kind.replace("_", " ").title(),
+                None,
+            )
+            for index, section in enumerate(spec.sections)
+        ]
+    links = "".join(
+        f'<a href="{attr(href)}">{h(label)}{f"<span>{h(count)}</span>" if count is not None else ""}</a>'
+        for href, label, count in items
+    )
+    return f'<nav class="gui2-nav-chips" aria-label="Artifact sections">{links}</nav>' if links else ""
+
+
+def _render_gallery_index(bound: Any) -> str:
+    if not isinstance(bound, dict) or bound.get("kind") != "board":
+        return ""
+    sections = []
+    for index, column in enumerate(bound.get("columns", []), start=1):
+        cards = column.get("cards", [])
+        column_id = f"gallery-{_slug(column.get('id') or column.get('title') or str(index))}"
+        intro = f'<p class="gui2-gallery-intro">{h(column.get("description"))}</p>' if column.get("description") else ""
+        rendered_cards = "".join(_render_gallery_card(card, card_index) for card_index, card in enumerate(cards))
+        sections.append(
+            f'<section class="gui2-gallery-section" id="{attr(column_id)}">'
+            '<div class="gui2-gallery-head">'
+            f'<span class="gui2-gallery-index-num">{index:02d}</span>'
+            f'<h2>{h(column.get("title") or f"Group {index}")}</h2>'
+            f'<span class="gui2-gallery-count">{len(cards)} items</span>'
+            f"</div>{intro}<div class=\"gui2-gallery-grid\">{rendered_cards}</div></section>"
+        )
+    return f'<div class="gui2-gallery-index">{"".join(sections)}</div>'
+
+
+def _render_gallery_card(card: dict[str, Any], index: int) -> str:
+    href = safe_href(card.get("href"))
+    tag = "a" if href else "article"
+    href_attr = f' href="{attr(href)}"' if href else ""
+    meta = card.get("meta") or card.get("id") or ""
+    body = card.get("body") or ""
+    title = card.get("title") or "Untitled"
+    return (
+        f'<{tag} class="gui2-gallery-card gui2-gallery-tone-{attr(card.get("tone", "neutral"))}"{href_attr}>'
+        f"{_render_gallery_thumb(index, card.get('tone', 'neutral'))}"
+        '<div class="gui2-gallery-card-body">'
+        f'<h3>{h(title)}</h3>{_paragraphs(body)}'
+        f'<div class="gui2-gallery-file"><span>{h(meta)}</span><span aria-hidden="true">-&gt;</span></div>'
+        f"</div></{tag}>"
+    )
+
+
+def _render_gallery_thumb(index: int, tone: str) -> str:
+    mode = index % 4
+    if mode == 0:
+        shapes = '<i></i><i></i><i></i><b></b>'
+    elif mode == 1:
+        shapes = '<i></i><b></b><i></i><b></b>'
+    elif mode == 2:
+        shapes = '<em></em><i></i><i></i><b></b>'
+    else:
+        shapes = '<i></i><i></i><b></b><em></em>'
+    return f'<div class="gui2-gallery-thumb" data-tone="{attr(tone)}" aria-hidden="true">{shapes}</div>'
+
+
+def _slug(value: object) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(value).lower()).strip("-") or "item"
 
 
 def _section_title(bound: Any, props: dict[str, Any]) -> str | None:
@@ -138,6 +248,15 @@ def _section_title(bound: Any, props: dict[str, Any]) -> str | None:
     if isinstance(bound, dict):
         return bound.get("title") or str(bound.get("kind", "")).replace("_", " ").title()
     return None
+
+
+def _section_heading_is_suppressed(node: ViewNode, bound: Any) -> bool:
+    if node.props.get("hide_heading") is True:
+        return True
+    if not isinstance(bound, dict) or bound.get("kind") != "board":
+        return False
+    child_types = {child.type for child in node.children}
+    return bool(child_types) and child_types <= {"section_nav_chips", "gallery_index"}
 
 
 def _section_dom_id(bound: Any, bind: str | None) -> str:

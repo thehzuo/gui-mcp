@@ -219,12 +219,15 @@ class BoardCard(ArtifactBaseModel):
     id: str = Field(max_length=64)
     title: str = Field(max_length=160)
     body: str | None = Field(default=None, max_length=800)
+    href: str | None = Field(default=None, max_length=1_000)
+    meta: str | None = Field(default=None, max_length=160)
     tone: Tone = "neutral"
 
 
 class BoardColumn(ArtifactBaseModel):
     id: str = Field(max_length=64)
     title: str = Field(max_length=120)
+    description: str | None = Field(default=None, max_length=1_000)
     cards: list[BoardCard] = Field(default_factory=list, max_length=40)
 
 

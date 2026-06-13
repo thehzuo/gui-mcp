@@ -53,6 +53,7 @@ def _spec() -> ArtifactSpec:
             "v": "0.3",
             "artifact": "implementation_plan",
             "title": "Tool Spec",
+            "density": "compact",
             "sections": [
                 {"kind": "summary", "items": [{"label": "Status", "value": "Draft", "tone": "info"}]}
             ],
@@ -67,9 +68,26 @@ def test_render_default_is_compact_resource_response() -> None:
     assert output.html is None
     assert output.resource_uri == f"ui://gui2/artifacts/{output.artifact_id}"
     assert output.lint.ok
+    assert output.compiler_strategy is not None
+    assert output.design_system.density == "compact"
 
     html = artifact_resource_handler(output.artifact_id, artifact_store)
     assert "Tool Spec" in html
+
+
+def test_explicit_design_system_density_wins() -> None:
+    artifact_store = MemoryArtifactStore()
+    design_store = DesignSystemStore()
+    output = render_artifact_handler(
+        RenderArtifactInput(
+            spec=_spec(),
+            design_system=DesignSystemSelection(density="presentation"),
+            model="stub",
+        ),
+        artifact_store,
+        design_store,
+    )
+    assert output.design_system.density == "presentation"
 
 
 def test_static_html_delivery_is_opt_in() -> None:
@@ -95,6 +113,7 @@ def test_get_list_patch_export_and_rerender() -> None:
     fetched = get_artifact_handler(GetArtifactInput(artifact_id=rendered.artifact_id), artifact_store)
     assert fetched.html is None
     assert fetched.view_tree is not None
+    assert fetched.compiler_strategy is not None
 
     patched = patch_artifact_handler(
         PatchArtifactInput(
@@ -112,7 +131,10 @@ def test_get_list_patch_export_and_rerender() -> None:
         ExportArtifactInput(artifact_id=rendered.artifact_id, format="json"),
         artifact_store,
     )
-    assert json.loads(exported.content)["spec"]["title"] == "Patched Spec"
+    exported_json = json.loads(exported.content)
+    assert exported_json["spec"]["title"] == "Patched Spec"
+    assert exported_json["compiler_strategy"]["layout_intent"] == "stub summary-first layout"
+    assert exported_json["render_plan"]["composition"] == "stub summary-first layout"
 
     rerendered = rerender_artifact_handler(
         RerenderArtifactInput(artifact_id=rendered.artifact_id, model="stub"),
@@ -120,6 +142,7 @@ def test_get_list_patch_export_and_rerender() -> None:
         design_store,
     )
     assert rerendered.lint.ok
+    assert rerendered.compiler_strategy is not None
 
 
 def test_design_system_and_compiler_tools() -> None:
@@ -130,6 +153,8 @@ def test_design_system_and_compiler_tools() -> None:
 
     summary = get_design_system_summary_handler(GetDesignSystemSummaryInput(), design_store)
     assert "summary_strip" in summary.summary.allowed_nodes
+    assert "gallery_index" in summary.summary.component_contracts
+    assert "editorial_index" in summary.summary.component_contracts["hero"]["variants"]
 
     preview = preview_theme_handler(
         PreviewThemeInput(design_system=DesignSystemSelection(theme="dense_engineering")),
@@ -143,6 +168,7 @@ def test_design_system_and_compiler_tools() -> None:
         design_store,
     )
     assert compiled.view_tree.root.props["compiled_by"] == "stub"
+    assert compiled.compiler_strategy.layout_intent == "stub summary-first layout"
 
 
 def test_local_model_tools(monkeypatch) -> None:
@@ -192,6 +218,7 @@ def test_retheme_artifact_changes_design_system_selection() -> None:
     )
     assert rethemed.design_system.theme == "executive_brief"
     assert rethemed.artifact_id == rendered.artifact_id
+    assert rethemed.compiler_strategy is not None
 
 
 def test_schema_tool_returns_v03_schema() -> None:

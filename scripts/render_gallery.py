@@ -88,7 +88,7 @@ def _gallery_html(cards: str, count: int) -> str:
   <header>
     <div class="demo-meta"><span>GUI2 v0.3</span><span>{count} examples</span></div>
     <h1>Artifact Compiler Gallery</h1>
-    <p class="intro">Compact ArtifactSpec JSON compiled into ViewTree, themed by the bundled design system, and rendered as deterministic HTML.</p>
+    <p class="intro">Compact ArtifactSpec JSON compiled into validated CompilerOutput, themed by the bundled design system, and rendered as deterministic HTML.</p>
   </header>
   <main>{cards}</main>
 </body>

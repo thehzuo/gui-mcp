@@ -175,3 +175,61 @@ def test_renderer_generates_section_ids_and_side_nav_links() -> None:
     assert 'id="section-1-status"' in html
     assert 'href="#section-2-acceptance"' in html
     assert 'id="section-2-acceptance"' in html
+
+
+def test_gallery_index_renders_editorial_library_cards() -> None:
+    spec = ArtifactSpec.model_validate(
+        {
+            "v": "0.3",
+            "artifact": "design_variant_grid",
+            "title": "HTML Artifact Library",
+            "subtitle": "Reference gallery",
+            "audience": "designer",
+            "density": "compact",
+            "sections": [
+                {
+                    "kind": "board",
+                    "title": "Library",
+                    "columns": [
+                        {
+                            "id": "planning",
+                            "title": "Exploration & Planning",
+                            "description": "Artifacts that make options visible.",
+                            "cards": [
+                                {
+                                    "id": "approaches",
+                                    "title": "Three code approaches",
+                                    "body": "Side-by-side comparison with trade-offs.",
+                                    "href": "01-exploration-code-approaches.html",
+                                    "meta": "01-exploration-code-approaches.html",
+                                    "tone": "warning",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    store = DesignSystemStore()
+    selection = DesignSystemSelection(theme="editorial_gallery", density="compact")
+    pack = store.get()
+    view_tree = ViewTree(
+        root=ViewNode(
+            type="page",
+            props={"layout": "editorial_index"},
+            children=[
+                ViewNode(type="hero", bind="/", props={"variant": "editorial_index", "figure": "md_html"}),
+                ViewNode(type="section_nav_chips", bind="/sections/0"),
+                ViewNode(type="gallery_index", bind="/sections/0"),
+            ],
+        )
+    )
+
+    html = render_artifact_to_html(spec, view_tree, resolve_design_system(pack, selection)).html
+
+    assert "gui2-hero-figure" in html
+    assert 'href="#gallery-planning"' in html
+    assert 'id="gallery-planning"' in html
+    assert 'href="01-exploration-code-approaches.html"' in html
+    assert "Three code approaches" in html

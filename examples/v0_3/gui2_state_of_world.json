@@ -1,0 +1,291 @@
+{
+  "v": "0.3",
+  "artifact": "launch_readiness_dashboard",
+  "title": "GUI2 MCP State of the World",
+  "subtitle": "Current backend, compiler pipeline, artifact outputs, and open project state as of June 13, 2026.",
+  "audience": "team",
+  "density": "compact",
+  "design_system": {
+    "pack_id": "gui2.default",
+    "theme": "executive_brief",
+    "mode": "light",
+    "density": "compact"
+  },
+  "sections": [
+    {
+      "kind": "summary",
+      "id": "current-state",
+      "title": "Current State",
+      "items": [
+        {
+          "label": "Repo",
+          "value": "/Users/hzuo/src/gui-mcp on codex/gui2-studio-only-ollama",
+          "tone": "info"
+        },
+        {
+          "label": "Studio backend",
+          "value": "OpenAI provider enabled by default through auto",
+          "tone": "good"
+        },
+        {
+          "label": "Compiler mode",
+          "value": "ArtifactSpec plus design summary to CompilerOutput",
+          "tone": "good"
+        },
+        {
+          "label": "Worktree",
+          "value": "Dirty: 26 modified files and 4 new files",
+          "tone": "warning"
+        }
+      ]
+    },
+    {
+      "kind": "callout",
+      "id": "backend",
+      "title": "Backend Enabled",
+      "body": "The practical backend is the OpenAI studio compiler. The MCP configuration exposes render_artifact and the local code path reads .env.local or OPENAI_API_KEY without exposing secrets. Ollama remains available as a local provider, but the current machine is too slow for it to be the main quality path.",
+      "tone": "good"
+    },
+    {
+      "kind": "flow",
+      "id": "pipeline",
+      "title": "Live Compile Path",
+      "nodes": [
+        {
+          "id": "spec",
+          "label": "ArtifactSpec",
+          "description": "Compact semantic input from Codex or another MCP client."
+        },
+        {
+          "id": "summary",
+          "label": "Design summary",
+          "description": "Allowed nodes, recipes, themes, tokens, and component contracts."
+        },
+        {
+          "id": "compiler",
+          "label": "Studio compiler",
+          "description": "OpenAI model returns CompilerOutput with strategy and ViewTree."
+        },
+        {
+          "id": "lint",
+          "label": "Validation and lint",
+          "description": "Rejects unsafe props, unknown nodes, unresolved binds, and incompatible semantic nodes."
+        },
+        {
+          "id": "renderer",
+          "label": "Deterministic renderer",
+          "description": "Server-owned HTML, CSS variables, escaping, runtime, and resource snapshots."
+        }
+      ],
+      "edges": [
+        {
+          "from": "spec",
+          "to": "summary",
+          "label": "select pack"
+        },
+        {
+          "from": "summary",
+          "to": "compiler",
+          "label": "prompt"
+        },
+        {
+          "from": "compiler",
+          "to": "lint",
+          "label": "CompilerOutput"
+        },
+        {
+          "from": "lint",
+          "to": "renderer",
+          "label": "validated ViewTree"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "id": "implementation",
+      "title": "Implementation Snapshot",
+      "columns": [
+        {
+          "key": "area",
+          "label": "Area"
+        },
+        {
+          "key": "state",
+          "label": "State"
+        },
+        {
+          "key": "evidence",
+          "label": "Evidence"
+        },
+        {
+          "key": "next",
+          "label": "Next"
+        }
+      ],
+      "rows": [
+        {
+          "area": "Compiler contract",
+          "state": "Implemented",
+          "evidence": "Providers return CompilerOutput with strategy and view_tree",
+          "next": "Tune prompt quality with real examples"
+        },
+        {
+          "area": "Design system",
+          "state": "Expanded",
+          "evidence": "Default pack has component contracts and editorial gallery recipe",
+          "next": "Continue adding higher-level layout recipes"
+        },
+        {
+          "area": "Renderer safety",
+          "state": "Guarded",
+          "evidence": "Renderer owns escaping, CSS, runtime, and URL handling",
+          "next": "Keep browser smoke checks for visual changes"
+        },
+        {
+          "area": "Artifacts",
+          "state": "Generated",
+          "evidence": "Library index and linked child HTML pages exist under .web-gui/artifacts",
+          "next": "Commit or split changes before larger refactors"
+        },
+        {
+          "area": "MCP process",
+          "state": "Stdio server",
+          "evidence": "Standalone process exits without an attached MCP client",
+          "next": "Use Codex MCP config or direct tool invocation"
+        }
+      ]
+    },
+    {
+      "kind": "board",
+      "id": "next-actions",
+      "title": "Operating Board",
+      "columns": [
+        {
+          "id": "done",
+          "title": "Done",
+          "description": "Completed in the current iteration.",
+          "cards": [
+            {
+              "id": "openai-backend",
+              "title": "OpenAI backend wired",
+              "body": "auto resolves to OpenAI and uses gpt-5.5 with medium reasoning by default.",
+              "tone": "good"
+            },
+            {
+              "id": "contracts",
+              "title": "Component contracts exposed",
+              "body": "Design-system summary now includes component contracts for the compiler prompt.",
+              "tone": "good"
+            },
+            {
+              "id": "gallery",
+              "title": "Gallery artifact improved",
+              "body": "Editorial library index and linked child pages are generated.",
+              "tone": "good"
+            }
+          ]
+        },
+        {
+          "id": "watch",
+          "title": "Watch",
+          "description": "Current risks or confusing edges.",
+          "cards": [
+            {
+              "id": "dirty-tree",
+              "title": "Large dirty worktree",
+              "body": "The GUI MCP repo has a broad uncommitted change set that should be reviewed before more architecture work.",
+              "tone": "warning"
+            },
+            {
+              "id": "stdio",
+              "title": "Server is not a daemon",
+              "body": "Launching the MCP server without a client causes it to exit when stdin closes.",
+              "tone": "warning"
+            },
+            {
+              "id": "model-name",
+              "title": "Model availability",
+              "body": "The configured default assumes gpt-5.5 is available to the local OpenAI project.",
+              "tone": "warning"
+            }
+          ]
+        },
+        {
+          "id": "next",
+          "title": "Next",
+          "description": "Best follow-up tasks.",
+          "cards": [
+            {
+              "id": "review-diff",
+              "title": "Review and commit",
+              "body": "Inspect the current diff, split if useful, then commit the studio compiler and gallery work.",
+              "tone": "info"
+            },
+            {
+              "id": "prompt-tuning",
+              "title": "Prompt tuning set",
+              "body": "Run 5 to 10 real artifact specs and compare layout choices against expected component usage.",
+              "tone": "info"
+            },
+            {
+              "id": "browser-check",
+              "title": "Visual smoke loop",
+              "body": "Serve generated artifacts over localhost and verify anchors, cards, and responsive layout.",
+              "tone": "info"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "checklist",
+      "id": "verification",
+      "title": "Verification Checklist",
+      "items": [
+        {
+          "text": "MCP tool is exposed to Codex as gui2_artifact_mcp.render_artifact",
+          "checked": true,
+          "priority": "high"
+        },
+        {
+          "text": "OpenAI key is available through environment or .env.local",
+          "checked": true,
+          "priority": "high"
+        },
+        {
+          "text": "Generate this status artifact through the current studio compiler path",
+          "checked": true,
+          "priority": "high"
+        },
+        {
+          "text": "Rerun pytest and ruff before committing",
+          "checked": false,
+          "priority": "medium"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "kind": "copy_as_json",
+      "label": "Copy state JSON"
+    }
+  ],
+  "sources": [
+    {
+      "id": "repo",
+      "title": "Local GUI MCP repository",
+      "note": "/Users/hzuo/src/gui-mcp"
+    },
+    {
+      "id": "audit",
+      "title": "Pipeline audit",
+      "note": "PIPELINE_AUDIT.md"
+    },
+    {
+      "id": "library",
+      "title": "Current artifact library",
+      "note": ".web-gui/artifacts/art_c78e4c814107.html"
+    }
+  ]
+}

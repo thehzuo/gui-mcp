@@ -139,5 +139,6 @@ class DesignSystemSummary(DesignSystemBaseModel):
     densities: list[str]
     allowed_nodes: list[str]
     components: list[str]
+    component_contracts: dict[str, dict[str, Any]] = Field(default_factory=dict)
     token_aliases: list[str]
     recipes: list[str]

@@ -96,6 +96,7 @@ def get_artifact_handler(input_data: GetArtifactInput, store: MemoryArtifactStor
         title=stored.spec.title,
         spec=stored.spec,
         render_plan=stored.render_plan,
+        compiler_strategy=stored.compiler_strategy,
         view_tree=stored.view_tree,
         design_system=stored.design_system_selection,
         resource_uri=f"{RESOURCE_PREFIX}/{stored.artifact_id}",
@@ -199,7 +200,9 @@ def get_artifact_schema_handler(input_data: GetArtifactSchemaInput) -> GetArtifa
         example_minimal=example,
         guidance=[
             "Send compact semantic ArtifactSpec JSON, not HTML.",
-            "Studio compilation uses the configured model provider to return validated ViewTree JSON.",
+            "Studio compilation uses the configured model provider to return validated CompilerOutput JSON.",
+            "CompilerOutput contains compact strategy metadata plus the authoritative ViewTree.",
+            "RenderPlan is deprecated compatibility metadata derived after ViewTree validation.",
             "The default provider is OpenAI gpt-5.5 with medium reasoning; Ollama remains available for local runs.",
             "The renderer owns HTML, CSS, escaping, and runtime behavior.",
         ],
@@ -210,7 +213,7 @@ def compile_view_tree_handler(
     input_data: CompileViewTreeInput,
     design_store: DesignSystemStore,
 ) -> CompileViewTreeOutput:
-    selection = input_data.design_system or input_data.spec.design_system or DesignSystemSelection()
+    selection = _effective_selection(input_data.spec, input_data.design_system or input_data.spec.design_system)
     renderer_model = _model_config(input_data.model, input_data.renderer_model)
     pack = design_store.get(selection.pack_id)
     result = compile_artifact(
@@ -223,6 +226,7 @@ def compile_view_tree_handler(
     return CompileViewTreeOutput(
         view_tree=result.view_tree,
         render_plan=result.render_plan,
+        compiler_strategy=result.compiler_strategy,
         design_system=selection,
         warnings=result.warnings,
     )
@@ -382,6 +386,7 @@ def retheme_artifact_handler(
         stored.artifact_id,
         spec=stored.spec,
         render_plan=stored.render_plan,
+        compiler_strategy=stored.compiler_strategy,
         view_tree=stored.view_tree,
         design_system_selection=input_data.design_system,
         design_system_pack_id=pack.id,
@@ -516,7 +521,7 @@ def _compile_render_store(
     renderer_model: RendererModelConfig | None = None,
     artifact_id: str | None = None,
 ) -> tuple[Any, StoredArtifact, Any, list[str]]:
-    selection = selection or DesignSystemSelection()
+    selection = _effective_selection(spec, selection)
     renderer_model = _model_config(model, renderer_model)
     pack = design_store.get(selection.pack_id)
     compiled = compile_artifact(
@@ -535,6 +540,7 @@ def _compile_render_store(
     stored = artifact_store.save(
         spec=spec,
         render_plan=compiled.render_plan,
+        compiler_strategy=compiled.compiler_strategy,
         view_tree=compiled.view_tree,
         design_system_selection=selection,
         design_system_pack_id=pack.id,
@@ -567,10 +573,20 @@ def _render_output(
         html=html,
         byte_size=len(rendered_html.encode("utf-8")),
         render_plan=stored.render_plan,
+        compiler_strategy=stored.compiler_strategy,
         design_system=stored.design_system_selection,
         lint=lint,
         warnings=warnings,
     )
+
+
+def _effective_selection(
+    spec: ArtifactSpec,
+    selection: DesignSystemSelection | None,
+) -> DesignSystemSelection:
+    if selection is not None:
+        return selection
+    return DesignSystemSelection(density=spec.density)
 
 
 def _require_artifact(store: MemoryArtifactStore, artifact_id: str) -> StoredArtifact:

@@ -20,7 +20,8 @@ This repo implements `web-gui-mcp`, a Python MCP server that compiles compact
 - Validate all external inputs with Pydantic.
 - Escape all model-provided text before rendering HTML.
 - Do not render arbitrary model-provided JavaScript.
-- Remote agents emit compact v0.3 `ArtifactSpec`; local compiler output is validated `ViewTree`.
+- Remote agents emit compact v0.3 `ArtifactSpec`; studio compiler output is validated `CompilerOutput`.
+- Treat `RenderPlan` as deprecated metadata derived from the validated `ViewTree`, not as model input.
 - Design systems control tokens, themes, components, layouts, and recipes.
 - Renderer controls HTML, CSS variables, escaping, CSP, and deterministic runtime code.
 - Do not add Figma import or Code Connect scanning in this pass unless explicitly requested.
